@@ -463,3 +463,23 @@ test('reconciliação sinaliza término anterior ao início', () => assert.equal
 test('reconciliação aceita execução posterior à abertura', () => assert.equal(decideExecution(execution({ inicio: '2026-09-03T08:00', fim: '2026-09-03T09:00' }), context()).kind, 'SEGURA'));
 test('reconciliação sinaliza O.S. inexistente', () => assert.equal(decideExecution(execution(), undefined).kind, 'PENDENTE'));
 test('reconciliação reconhece execução geral existente na segunda execução', () => assert.equal(decideExecution(execution(), context({ services: [{ id: 'a' }, { id: 'b' }], executions: [{ id: 'old', funcionario_id: 'employee', inicio: '2026-09-01T08:00', fim: '2026-09-01T09:00', servico_os_id: null }] })).kind, 'EXISTENTE'));
+
+
+test('classifica OS de material finalizada e vazia sem afetar OS de servico', () => {
+  for (const descricao of [
+    'RETIRAR MATERIAL',
+    'RETIRADA DE PECAS',
+    'MATERIAL ALMOXARIFADO',
+    'RETIRAR FILTRO',
+  ]) {
+    assert.equal(
+      classifyNatureza(descricao, null, '', false, false, 'FINALIZADA', false),
+      'MATERIAL',
+      descricao,
+    );
+  }
+
+  assert.equal(classifyNatureza('TROCAR FILTRO', null, '', false, false, 'FINALIZADA', false), 'INTERNA');
+  assert.equal(classifyNatureza('RETIRAR MATERIAL', null, '', false, false, 'ABERTA', false), 'INTERNA');
+  assert.equal(classifyNatureza('RETIRAR MATERIAL', null, '', false, false, 'FINALIZADA', true), 'INTERNA');
+});

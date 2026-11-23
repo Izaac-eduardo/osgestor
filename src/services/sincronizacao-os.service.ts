@@ -135,8 +135,16 @@ export function buildOsUpdateDiff(parsed: ParsedOs, current: ExistingOsSnapshot,
   const natureza = parsed.natureza && parsed.natureza !== current.natureza && !options.naturezaConfirmada ? { atual: current.natureza, novo: parsed.natureza } : undefined;
   if (natureza) {
     const thirdPartyEvidence = parsed.itens.some(item => item.tipo === 'SERVICO' && text(item.tecnicoOriginal) === 'IZAAC EDUARDO');
-    const materialEvidence = parsed.status === 'FINALIZADA' && parsed.itens.some(item => item.tipo === 'PRODUTO')
-      && !parsed.itens.some(item => item.tipo === 'SERVICO') && parsed.execucoes.length === 0;
+    const materialEvidence = parsed.status === 'FINALIZADA'
+      && parsed.execucoes.length === 0
+      && !parsed.itens.some(item => item.tipo === 'SERVICO')
+      && (
+        parsed.itens.some(item => item.tipo === 'PRODUTO')
+        || (
+          parsed.itens.length === 0
+          && /^(?:RETIRAR|RETIRADA|MATERIAL)\b/.test(text(parsed.problema))
+        )
+      );
     if (!((natureza.novo === 'TERCEIRO' && thirdPartyEvidence) || (natureza.novo === 'MATERIAL' && materialEvidence))) {
       divergencias.push('NATUREZA_SEM_EVIDENCIA_FORTE');
     }

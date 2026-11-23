@@ -44,7 +44,7 @@ export const normalizeModel=(v:unknown)=>norm(v).replace(/[\s-]/g,'');
 export function matchObraId(obraText:string|null,obras:Array<{id:string;codigo:string;nome:string}>){const key=norm(obraText);if(!key)return undefined;const matches=obras.filter(x=>norm(x.codigo)===key||norm(x.nome)===key);return matches.length===1?matches[0]!.id:undefined;}
 export function isMensalidadePedagio(description:string):boolean { return norm(description)==='MENSALIDADE PEDAGIO'; }
 export function isPassagemPedagio(description:string):boolean { return norm(description)==='PASSAGEM PEDAGIO'; }
-export function classifyNatureza(problem:string|null, _technician:string|null, text:string, hasService=false, hasProducts=false, status?:string, hasExecutions=false, serviceTechnicians:string[]=[]):Natureza|undefined { const p=norm(problem); const normalizedText=norm(text); if(hasProducts&&!hasService&&/^RETIRAR\b/.test(p)) return 'MATERIAL'; if(norm(status)==='FINALIZADA'&&hasProducts&&!hasService&&!hasExecutions) return 'MATERIAL'; if(hasService&&normalizedText.includes('MENSALIDADE PEDAGIO')) return 'TERCEIRO'; if(serviceTechnicians.some((value)=>norm(value)==='IZAAC EDUARDO')||/\bTERCEIRO(S)?\b/.test(normalizedText)) return 'TERCEIRO'; return problem||text?'INTERNA':undefined; }
+export function classifyNatureza(problem:string|null, _technician:string|null, text:string, hasService=false, hasProducts=false, status?:string, hasExecutions=false, serviceTechnicians:string[]=[]):Natureza|undefined { const p=norm(problem); const normalizedText=norm(text); if(!hasProducts&&!hasService&&!hasExecutions&&norm(status)==='FINALIZADA'&&/^(?:RETIRAR|RETIRADA|MATERIAL)\b/.test(p)) return 'MATERIAL'; if(hasProducts&&!hasService&&/^RETIRAR\b/.test(p)) return 'MATERIAL'; if(norm(status)==='FINALIZADA'&&hasProducts&&!hasService&&!hasExecutions) return 'MATERIAL'; if(hasService&&normalizedText.includes('MENSALIDADE PEDAGIO')) return 'TERCEIRO'; if(serviceTechnicians.some((value)=>norm(value)==='IZAAC EDUARDO')||/\bTERCEIRO(S)?\b/.test(normalizedText)) return 'TERCEIRO'; return problem||text?'INTERNA':undefined; }
 export function isRastreamentoDeFrota(description:string):boolean { return norm(description)==='RASTREAMENTO DE FROTA'; }
 const preventiveReviewPattern = /\b(?:PREVENTIVA|PERIODICA)\b|\d+(?:[.,]\s*\d+|\s+\d+)*\s*(?:KM|KMS|H|HR|HRS|HORA|HORAS|HORIMETRO)\b/;
 export function isPreventiveReviewService(description:string):boolean {
@@ -197,8 +197,12 @@ export async function matchPreview(items:ParsedOs[], options: PoliParserOptions 
   if(!o.frotaId)addPending(o.pendencias,'FROTA_PENDENTE');
   for(const e of o.execucoes){const h=employees.filter(x=>norm(x.nome)===norm(e.funcionarioOriginal));if(h.length===1)e.funcionarioId=e.funcionarioId??h[0]!.id;else addPending(o.pendencias,h.length?'FUNCIONARIO_AMBIGUO':'FUNCIONARIO_PENDENTE');}
   o.natureza=o.natureza??classifyNatureza(o.problema,o.execucoes[0]?.funcionarioOriginal??null,o.itens.map(x=>x.descricao).join(' '),o.itens.some(x=>x.tipo==='SERVICO'),o.itens.some(x=>x.tipo==='PRODUTO'),o.status,o.execucoes.length>0,o.itens.filter(x=>x.tipo==='SERVICO').map(x=>x.tecnicoOriginal??''));
-  if (options.readOnly && !o.itens.length && /^(?:RETIRAR|RETIRADA|MATERIAL)\b/.test(norm(o.problema))) o.natureza = undefined;
+
   refreshNaturezaFromServiceClassifications(o);
+  if (options.readOnly && !o.itens.length && o.status !== 'FINALIZADA'
+      && /^(?:RETIRAR|RETIRADA|MATERIAL)\b/.test(norm(o.problema))) {
+    o.natureza = undefined;
+  }
   if(!o.natureza)addPending(o.pendencias,'NATUREZA_PENDENTE');
   if(!o.problema&&!o.itens.length)addPending(o.pendencias,'DADOS_INCOMPLETOS');
   if (options.resolveDatabase !== false) {
