@@ -24,8 +24,8 @@ const addMoney = (...values: string[]): string => { const cents = values.reduce(
 
 const SQL_ACCOUNTING_MAINTENANCE_ELIGIBILITY = `AND ${buildAccountingMaintenanceExclusionSql('l')}`;
 const SQL_NORMALIZED_SUBCENTER = "upper(btrim(regexp_replace(coalesce(l.subcentro_original,''), '[[:space:]]+', ' ', 'g')))";
-const SQL_NORMAL_ACCOUNTING_ELIGIBILITY = "((COALESCE(l.despesa_compartilhada_status,'NAO_COMPARTILHADA')='NAO_COMPARTILHADA' AND l.identificacao_frota<>'PENDENTE') OR (l.despesa_compartilhada_status='APROVADA' AND l.frota_id IS NOT NULL AND l.identificacao_frota<>'PENDENTE'))";
-const SQL_DIVERSE_ACCOUNTING_ELIGIBILITY = `l.despesa_compartilhada_status='APROVADA' AND l.frota_id IS NULL AND ${SQL_NORMALIZED_SUBCENTER}='FROTAS DIVERSAS'`;
+const SQL_NORMAL_ACCOUNTING_ELIGIBILITY = "(l.decisao_duplicidade IS DISTINCT FROM 'DESCONSIDERADA' AND ((COALESCE(l.despesa_compartilhada_status,'NAO_COMPARTILHADA')='NAO_COMPARTILHADA' AND l.identificacao_frota<>'PENDENTE') OR (l.despesa_compartilhada_status='APROVADA' AND l.frota_id IS NOT NULL AND l.identificacao_frota<>'PENDENTE')))";
+const SQL_DIVERSE_ACCOUNTING_ELIGIBILITY = `l.decisao_duplicidade IS DISTINCT FROM 'DESCONSIDERADA' AND l.despesa_compartilhada_status='APROVADA' AND l.frota_id IS NULL AND ${SQL_NORMALIZED_SUBCENTER}='FROTAS DIVERSAS'`;
 
 export interface DesempenhoOficinaRow { valor_servicos_internos: string | number; salario_base_informado: string | number | null; meses_no_periodo: number; meses_com_salario: number; meses_sem_salario: number; competencias_sem_salario: string[]; diferenca_gerencial_estimada: string | number | null; periodo_salarial_completo?: boolean; }
 export interface DesempenhoOficinaDetalhe { ordem_servico_id: string; numero_os: number; status: string; data_abertura: string; frota: string; descricao: string; valor: string; }
