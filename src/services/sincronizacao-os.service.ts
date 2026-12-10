@@ -75,8 +75,8 @@ const money = (value: number): string => value.toFixed(2);
 const serviceKey = (value: { descricao: string; valor: number }): string => `${text(value.descricao)}|${money(value.valor)}`;
 const productKey = (value: { descricao: string; quantidade: number; unidade: string; valorUnitario: number }): string =>
   `${text(value.descricao)}|${text(value.unidade)}|${value.quantidade.toFixed(3)}|${money(value.valorUnitario)}`;
-const executionKey = (value: { funcionarioId: string; inicio: string; fim: string }): string =>
-  `${value.funcionarioId}|${value.inicio.slice(0, 16)}|${value.fim.slice(0, 16)}`;
+const executionKey = (value: { funcionarioId: string; inicio: string; fim: string | null }): string =>
+  `${value.funcionarioId}|${value.inicio.slice(0, 16)}|${value.fim?.slice(0, 16) ?? ''}`;
 const specificCategory = (value: string | null | undefined): boolean => Boolean(value && value !== 'OUTROS');
 const serviceGroup = (value: string): string | undefined => {
   const normalized = text(value);

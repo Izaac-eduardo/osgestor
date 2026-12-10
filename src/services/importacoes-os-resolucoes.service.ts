@@ -93,7 +93,23 @@ export async function persistManualResolutions(
   metadata: PoliImport,
   item: ParsedOs,
   actor?: AuthenticatedRequestUser | null,
+  removedResolutions: ManualResolution[] = [],
 ): Promise<void> {
+  for (const resolution of removedResolutions) {
+    const normalized = normalizeResolutionIdentifier(resolution.campo, resolution.identificadorOriginal);
+    if (!normalized) continue;
+    try {
+      await client.query(
+        `DELETE FROM importacoes_os_resolucoes_manuais
+          WHERE origem_sistema=$1 AND hash_arquivo=$2 AND numero_os=$3 AND campo=$4
+            AND identificador_normalizado=$5 AND valor_selecionado=$6`,
+        [metadata.origemSistema, metadata.hashArquivo, item.numeroOs, resolution.campo, normalized, resolution.valorSelecionado],
+      );
+    } catch (error) {
+      if (isUndefinedTable(error)) { await client.query('ROLLBACK'); await client.query('BEGIN'); return; }
+      throw error;
+    }
+  }
   for (const resolution of item.manualResolucoes ?? []) {
     const original = resolution.identificadorOriginal;
     const normalized = normalizeResolutionIdentifier(resolution.campo, original);
@@ -114,9 +130,12 @@ export async function persistManualResolutions(
       }
       throw error;
     }
-    if (existing.rowCount && existing.rows[0]!.valor_selecionado !== resolution.valorSelecionado) {
-      throw new Error(`Já existe uma resolução manual diferente para a O.S. ${item.numeroOs}.`);
-    }
+    if (existing.rowCount && existing.rows[0]!.valor_selecionado !== resolution.valorSelecionado) await client.query(
+      `UPDATE importacoes_os_resolucoes_manuais
+          SET arquivo_nome=$1,identificador_original=$2,valor_selecionado=$3,decidido_por=$4
+        WHERE origem_sistema=$5 AND hash_arquivo=$6 AND numero_os=$7 AND campo=$8 AND identificador_normalizado=$9`,
+      [metadata.arquivoNome, original ?? '', resolution.valorSelecionado, actor?.id ?? resolution.decididoPor ?? null, metadata.origemSistema, metadata.hashArquivo, item.numeroOs, resolution.campo, normalized],
+    );
     if (!existing.rowCount) await client.query(
       `INSERT INTO importacoes_os_resolucoes_manuais
         (origem_sistema,hash_arquivo,arquivo_nome,numero_os,campo,identificador_original,identificador_normalizado,valor_selecionado,decisao,decidido_por)

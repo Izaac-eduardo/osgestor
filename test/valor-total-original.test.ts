@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import { strict as assert } from 'node:assert';
 import { after, before, test } from 'node:test';
@@ -7,7 +8,7 @@ import { confirm } from '../src/controllers/importacoes-os.controller.js';
 import { createProdutoOs, getOrdemServicoDetalhes, updateProdutoOs } from '../src/services/ordens-servico-itens.service.js';
 import type { ParsedOs } from '../src/imports/poli-os.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'estes testes exigem DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'estes testes exigem DB_NAME=oficina_test');
 
 let obraId = '';
 let fleetId = '';
@@ -68,7 +69,7 @@ async function savePreview(token: string, item: ParsedOs): Promise<void> {
 test('migration preserva coluna calculada e cria original nullable sem backfill', async () => {
   const columns = await pool.query<{ column_name: string; data_type: string; character_maximum_length: number | null; is_nullable: string; column_default: string | null; generation_expression: string | null }>(
     `SELECT column_name,data_type,character_maximum_length,is_nullable,column_default,generation_expression
-       FROM information_schema.columns WHERE table_name='produtos_os'
+       FROM information_schema.columns WHERE table_schema='public' AND table_name='produtos_os'
        AND column_name IN('valor_total','valor_total_original') ORDER BY column_name`,
   );
   assert.deepEqual(columns.rows, [

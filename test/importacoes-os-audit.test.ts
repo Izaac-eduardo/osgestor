@@ -1,16 +1,19 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 import { pool } from '../src/config/database.js';
 import { confirm, resolve } from '../src/controllers/importacoes-os.controller.js';
 import { synchronizeOrder } from '../src/services/sincronizacao-os.service.js';
 import { hashPassword } from '../src/services/password.service.js';
-import type { ParsedOs } from '../src/imports/poli-os.js';
+import { matchPreview, type ParsedOs } from '../src/imports/poli-os.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'estes testes exigem DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'estes testes exigem DB_NAME=oficina_test');
 
 const prefix = `m5714b1_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
+const fixtureNumber = () => Number(8_000_000_000n + BigInt(`0x${randomUUID().slice(0, 8)}`) % 1_000_000_000n);
+const hashForToken = (token: string) => createHash('sha256').update(token).digest('hex');
 let actor: { id: string; username: string; email: string; role: 'ADMIN'; status: 'ATIVO'; must_change_password: false; sessionId: string; tokenHash: string };
 
 const responseOf = () => {
@@ -32,28 +35,40 @@ async function refs(): Promise<{ obraId: string; frotaId: string }> {
 }
 
 async function preview(token: string, item: ParsedOs): Promise<void> {
-  await pool.query(`INSERT INTO importacoes_os(id,arquivo_nome,origem_sistema,hash_arquivo,tamanho_arquivo,tipo_importacao,expires_at) VALUES($1,'m5714b1.xlsx','POLI',repeat('a',64),100,'DIARIA',now()+interval '1 hour')`, [token]);
+  await pool.query(`INSERT INTO importacoes_os(id,arquivo_nome,origem_sistema,hash_arquivo,tamanho_arquivo,tipo_importacao,expires_at) VALUES($1,'m5714b1.xlsx','POLI',$2,100,'DIARIA',now()+interval '1 hour')`, [token, hashForToken(token)]);
   await pool.query('INSERT INTO importacoes_os_itens(importacao_id,numero_os,payload_json,status_preview,pendencias_json) VALUES($1,$2,$3,$4,$5)', [token, item.numeroOs, JSON.stringify(item), item.statusPreview, JSON.stringify(item.pendencias)]);
 }
 
 async function cleanup(numbers: number[], tokens: string[]): Promise<void> {
   if (numbers.length) await pool.query('DELETE FROM ordens_servico WHERE numero_os=ANY($1::bigint[])', [numbers]);
   if (tokens.length) {
+    await pool.query('DELETE FROM importacoes_os_resolucoes_manuais WHERE origem_sistema=\'POLI\' AND hash_arquivo=ANY($1::text[])', [tokens.map(hashForToken)]);
     await pool.query('DELETE FROM auditoria WHERE entidade_id=ANY($1::text[]) OR metadata->>\'importacao_id\'=ANY($1::text[])', [tokens]);
     await pool.query('DELETE FROM importacoes_os WHERE id=ANY($1::uuid[])', [tokens]);
   }
 }
 
+test('parecer técnico PoliOS identifica obra por correspondência exata normalizada', async () => {
+  const code = `PARECER-${randomUUID().slice(0, 12)}`;
+  const obra = (await pool.query<{ id: string }>(`INSERT INTO obras(codigo,nome,status) VALUES($1,$1,'ATIVA') RETURNING id`, [code])).rows[0]!;
+  const item = parsed(fixtureNumber()); item.parecerOriginal = code.toLowerCase();
+  try {
+    await matchPreview([item], { resolveDatabase: false });
+    assert.equal(item.obraId, obra.id);
+    assert.equal(item.pendencias.some(value => value.startsWith('OBRA_PENDENTE')), false);
+  } finally { await pool.query('DELETE FROM obras WHERE id=$1', [obra.id]); }
+});
+
 before(async () => {
   const database = await pool.query<{ current_database: string }>('SELECT current_database()');
-  assert.equal(database.rows[0]?.current_database, 'oficina_test');
+  assert.equal(database.rows[0]?.current_database, getTestDatabaseName());
   const passwordHash = await hashPassword('Senha de teste M5714B1 2026!');
   const row = (await pool.query<{ id: string }>(`INSERT INTO usuarios(username,email,password_hash,role,status,must_change_password) VALUES($1,$2,$3,'ADMIN','ATIVO',FALSE) RETURNING id`, [prefix, `${prefix}@example.invalid`, passwordHash])).rows[0]!;
   actor = { id: row.id, username: prefix, email: `${prefix}@example.invalid`, role: 'ADMIN', status: 'ATIVO', must_change_password: false, sessionId: randomUUID(), tokenHash: 'test-token-hash' };
 });
 
 test('confirmação de criação grava IMPORTAR no mesmo commit e correlaciona lote', async () => {
-  const reference = await refs(); const number = 571400001; const token = randomUUID(); const item = parsed(number); item.obraId = reference.obraId; item.frotaId = reference.frotaId;
+  const reference = await refs(); const number = fixtureNumber(); const token = randomUUID(); const item = parsed(number); item.obraId = reference.obraId; item.frotaId = reference.frotaId;
   try {
     await preview(token, item);
     const response = responseOf();
@@ -65,7 +80,7 @@ test('confirmação de criação grava IMPORTAR no mesmo commit e correlaciona l
 });
 
 test('falha da auditoria reverte a O.S. e preserva a prévia', async () => {
-  const reference = await refs(); const number = 571400002; const token = randomUUID(); const item = parsed(number); item.obraId = reference.obraId; item.frotaId = reference.frotaId;
+  const reference = await refs(); const number = fixtureNumber(); const token = randomUUID(); const item = parsed(number); item.obraId = reference.obraId; item.frotaId = reference.frotaId;
   const invalidActor = { ...actor, role: 'INVALIDO' };
   try {
     await preview(token, item); const response = responseOf();
@@ -78,7 +93,7 @@ test('falha da auditoria reverte a O.S. e preserva a prévia', async () => {
 });
 
 test('resolução persistida grava somente allowlist de campos e identidade da sessão', async () => {
-  const token = randomUUID(); const number = 571400003; const item = parsed(number); item.pendencias = ['OBRA_PENDENTE']; item.statusPreview = 'REQUER_REVISAO';
+  const token = randomUUID(); const number = fixtureNumber(); const item = parsed(number); item.pendencias = ['OBRA_PENDENTE']; item.statusPreview = 'REQUER_REVISAO';
   try {
     await preview(token, item); const response = responseOf();
     await resolve({ params: { token, numeroOs: String(number) }, body: { obraId: (await refs()).obraId, decisao: 'APROVAR' }, authUser: actor } as never, response as never);
@@ -89,7 +104,7 @@ test('resolução persistida grava somente allowlist de campos e identidade da s
 });
 
 test('atualização segura grava IMPORTAR com snapshots anterior/posterior', async () => {
-  const reference = await refs(); const number = 571400004; const token = randomUUID(); const item = parsed(number, 'ABERTA'); item.obraId = reference.obraId; item.frotaId = reference.frotaId;
+  const reference = await refs(); const number = fixtureNumber(); const token = randomUUID(); const item = parsed(number, 'ABERTA'); item.obraId = reference.obraId; item.frotaId = reference.frotaId;
   try {
     const order = (await pool.query<{ id: string }>(`INSERT INTO ordens_servico(numero_os,obra_id,frota_id,natureza_os,data_abertura,status,observacoes) VALUES($1,$2,$3,'MATERIAL','2026-10-08','ABERTA','Auditoria de importação') RETURNING id`, [number, reference.obraId, reference.frotaId])).rows[0]!;
     await preview(token, item); item.importacaoId = token; item.status = 'FINALIZADA';
@@ -103,7 +118,7 @@ test('seleção de obra atualiza status, permite troca e limpar restaura a pend�
   const reference = await refs();
   const alternate = (await pool.query<{ id: string }>('SELECT id FROM obras WHERE status=\'ATIVA\' AND id<>$1 LIMIT 1', [reference.obraId])).rows[0]?.id;
   assert.ok(alternate);
-  const token = randomUUID(); const number = 571400009; const item = parsed(number);
+  const token = randomUUID(); const number = fixtureNumber(); const item = parsed(number);
   item.frotaId = reference.frotaId; item.pendencias = ['OBRA_PENDENTE']; item.statusPreview = 'REQUER_REVISAO';
   try {
     await preview(token, item);
@@ -111,21 +126,26 @@ test('seleção de obra atualiza status, permite troca e limpar restaura a pend�
     await resolve({ params: { token, numeroOs: String(number) }, body: { obraId: reference.obraId }, authUser: actor } as never, selected as never);
     const selectedBody = selected.body as ParsedOs;
     assert.equal(selected.statusCode, 200); assert.equal(selectedBody.obraId, reference.obraId); assert.equal(selectedBody.statusPreview, 'PRONTA'); assert.deepEqual(selectedBody.pendencias, []);
+    const selectedMapping = (await pool.query<{ valor_selecionado: string }>(`SELECT valor_selecionado FROM importacoes_os_resolucoes_manuais WHERE hash_arquivo=$1 AND numero_os=$2 AND campo='obraId'`, [hashForToken(token), number])).rows[0];
+    assert.equal(selectedMapping?.valor_selecionado, reference.obraId);
 
     const changed = responseOf();
     await resolve({ params: { token, numeroOs: String(number) }, body: { obraId: alternate }, authUser: actor } as never, changed as never);
     const changedBody = changed.body as ParsedOs;
     assert.equal(changed.statusCode, 200); assert.equal(changedBody.obraId, alternate); assert.equal(changedBody.statusPreview, 'PRONTA');
+    const changedMapping = (await pool.query<{ valor_selecionado: string }>(`SELECT valor_selecionado FROM importacoes_os_resolucoes_manuais WHERE hash_arquivo=$1 AND numero_os=$2 AND campo='obraId'`, [hashForToken(token), number])).rows[0];
+    assert.equal(changedMapping?.valor_selecionado, alternate);
 
     const cleared = responseOf();
     await resolve({ params: { token, numeroOs: String(number) }, body: { obraId: null }, authUser: actor } as never, cleared as never);
     const clearedBody = cleared.body as ParsedOs;
     assert.equal(cleared.statusCode, 200); assert.equal(clearedBody.obraId, undefined); assert.equal(clearedBody.statusPreview, 'REQUER_REVISAO'); assert.deepEqual(clearedBody.pendencias, ['OBRA_PENDENTE']);
+    assert.equal(Number((await pool.query(`SELECT count(*)::int AS count FROM importacoes_os_resolucoes_manuais WHERE hash_arquivo=$1 AND numero_os=$2 AND campo='obraId'`, [hashForToken(token), number])).rows[0]?.count), 0);
   } finally { await cleanup([], [token]); }
 });
 
 test('mudança manual da classificação recalcula a natureza sem alterar o valor', async () => {
-  const reference = await refs(); const token = randomUUID(); const number = 571400010;
+  const reference = await refs(); const token = randomUUID(); const number = fixtureNumber();
   const item = parsed(number); item.obraId = reference.obraId; item.frotaId = reference.frotaId; item.natureza = 'INTERNA';
   item.itens = [{ descricao: 'FRETE', quantidade: 1, valorUnitario: 165, total: 165, unidade: 'UN', tipo: 'SERVICO', classificacao_servico: 'INTERNO', classificacao_servico_original: 'INTERNO', classificacao_origem: 'IMPORTACAO' }];
   try {
@@ -144,9 +164,9 @@ test('mudança manual da classificação recalcula a natureza sem alterar o valo
 
 test('resoluções individuais de frota e obra ficam vinculadas ao lote e à O.S.', async () => {
   const reference = await refs();
-  const fleetNumber = 571400005; const fleetToken = randomUUID(); const fleetItem = parsed(fleetNumber);
+  const fleetNumber = fixtureNumber(); const fleetToken = randomUUID(); const fleetItem = parsed(fleetNumber);
   fleetItem.frotaOriginal = 'CANDIDATO-FROTA'; fleetItem.pendencias = ['FROTA_PENDENTE']; fleetItem.statusPreview = 'REQUER_REVISAO';
-  const obraNumber = 571400006; const obraToken = randomUUID(); const obraItem = parsed(obraNumber);
+  const obraNumber = fixtureNumber(); const obraToken = randomUUID(); const obraItem = parsed(obraNumber);
   obraItem.parecerOriginal = 'CANDIDATO-OBRA'; obraItem.pendencias = ['OBRA_PENDENTE']; obraItem.statusPreview = 'REQUER_REVISAO';
   const aliasesBefore = Number((await pool.query<{ n: string }>(`SELECT count(*)::text n FROM frota_identificadores_externos WHERE origem='POLI'`)).rows[0]!.n);
   try {
@@ -168,7 +188,8 @@ test('resoluções individuais de frota e obra ficam vinculadas ao lote e à O.S
     const resolvedObra = obraResponse.body as ParsedOs;
     assert.equal(resolvedObra.obraId, reference.obraId);
     assert.equal(resolvedObra.manualResolucoes?.[0]?.campo, 'obraId');
-    assert.equal(resolvedObra.manualResolucoes?.[0]?.identificadorOriginal, 'CANDIDATO-OBRA');
+    assert.equal(resolvedObra.manualResolucoes?.[0]?.identificadorOriginal, String(obraNumber));
+    assert.equal(resolvedObra.parecerOriginal, 'CANDIDATO-OBRA');
     assert.equal(resolvedObra.manualResolucoes?.[0]?.importacaoId, obraToken);
     assert.equal(Number((await pool.query<{ n: string }>(`SELECT count(*)::text n FROM frota_identificadores_externos WHERE origem='POLI'`)).rows[0]!.n), aliasesBefore);
   } finally { await cleanup([], [fleetToken, obraToken]); }
@@ -209,7 +230,7 @@ test('valida no ambiente isolado as quatro decisões de frota da carga 0710OS', 
 });
 
 test('rejeita alvo inválido e decisão não aprovada sem alterar a prévia', async () => {
-  const reference = await refs(); const number = 571400007; const token = randomUUID(); const item = parsed(number);
+  const reference = await refs(); const number = fixtureNumber(); const token = randomUUID(); const item = parsed(number);
   item.pendencias = ['FROTA_PENDENTE']; item.statusPreview = 'REQUER_REVISAO';
   try {
     await preview(token, item);
@@ -227,7 +248,7 @@ test('rejeita alvo inválido e decisão não aprovada sem alterar a prévia', as
 });
 
 test('decisão de um arquivo não é reutilizada em outro e a natureza histórica permanece intacta', async () => {
-  const reference = await refs(); const firstNumber = 571400008; const firstToken = randomUUID(); const secondToken = randomUUID();
+  const reference = await refs(); const firstNumber = fixtureNumber(); const firstToken = randomUUID(); const secondToken = randomUUID();
   const first = parsed(firstNumber); first.frotaOriginal = 'ARQUIVO-A'; first.pendencias = ['FROTA_PENDENTE']; first.statusPreview = 'REQUER_REVISAO';
   const second = parsed(firstNumber); second.frotaOriginal = 'ARQUIVO-B'; second.pendencias = ['FROTA_PENDENTE']; second.statusPreview = 'REQUER_REVISAO';
   const controls = (await pool.query<{ numero_os: number; natureza_os: string }>('SELECT numero_os,natureza_os FROM ordens_servico WHERE numero_os=ANY($1::bigint[]) ORDER BY numero_os', [[47932, 47938, 47943, 47968, 48003]])).rows;

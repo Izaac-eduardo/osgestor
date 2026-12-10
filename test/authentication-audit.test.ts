@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ import { app } from '../src/app.js';
 import { pool } from '../src/config/database.js';
 import { hashPassword } from '../src/services/password.service.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName());
 const prefix = `m5714auth_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
 const password = 'Senha segura B3 2026!';
 const usernames: string[] = [];
@@ -30,7 +31,7 @@ async function login(username: string, pass = password): Promise<Response> { ret
 
 before(async () => {
   const database = await pool.query<{ current_database: string }>('SELECT current_database()');
-  assert.equal(database.rows[0]?.current_database, 'oficina_test');
+  assert.equal(database.rows[0]?.current_database, getTestDatabaseName());
   server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve));
   const address = server.address(); assert.ok(address && typeof address !== 'string'); base = `http://127.0.0.1:${address.port}`;
 });

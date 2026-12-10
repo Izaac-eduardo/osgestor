@@ -5,6 +5,8 @@ import { requireRole, requireMethodRole } from '../middleware/authorization.js';
 export const manutencaoFinanceiraRoutes = Router();
 manutencaoFinanceiraRoutes.use(requireMethodRole());
 manutencaoFinanceiraRoutes.get('/por-frota', controller.porFrota);
+manutencaoFinanceiraRoutes.get('/relatorio', controller.report);
+manutencaoFinanceiraRoutes.get('/ranking-pecas', controller.partsRanking);
 manutencaoFinanceiraRoutes.get('/totais', controller.totais);
 manutencaoFinanceiraRoutes.get('/detalhes', controller.detalhes);
 manutencaoFinanceiraRoutes.get('/despesas-compartilhadas', controller.despesasCompartilhadas);

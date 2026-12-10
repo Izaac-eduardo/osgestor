@@ -1,4 +1,4 @@
-import type { ContabilClassification, ContabilDespesaCompartilhadaStatus } from './contabilidade.js'
+﻿import type { ContabilClassification, ContabilDespesaCompartilhadaStatus } from './contabilidade.js'
 
 export type PreviewSummaryItem = {
   classificacao: ContabilClassification
@@ -7,6 +7,7 @@ export type PreviewSummaryItem = {
   despesa_compartilhada_status: ContabilDespesaCompartilhadaStatus
   revisao_status?: string
   destinacao_revisao?: string
+  incompatibilidade_regra_arla32?: { status: 'PENDENTE' | 'REGULARIZADA' }
 }
 
 export type ContabilPreviewValueSummary = { valorPendenteClassificacao: number; valorCompartilhadoAguardando: number; valorExcluidoEscopo: number }
@@ -24,11 +25,13 @@ export type ConfirmationBlockItem = {
   valor_total_invalido: boolean
   combustivel_status: string | null
   duplicado_em_importacao_anterior: boolean
+  status_duplicidade?: 'COMPROVADA' | 'POSSIVEL' | 'NOVO'
   duplicado_no_arquivo: boolean
   duplicidade_revisada: boolean
   revisao_status?: string
+  incompatibilidade_regra_arla32?: { status: 'PENDENTE' | 'REGULARIZADA' }
 }
 
-export function contabilPreviewBlocksConfirmation(items: ConfirmationBlockItem[], foraPeriodo: number, arquivoJaImportado = false, historicoSemPeriodo = 0, periodoSobreposto = false): boolean {
-  return arquivoJaImportado || foraPeriodo > 0 || historicoSemPeriodo > 0 || periodoSobreposto || items.some(item => item.valor_total_invalido || item.combustivel_status === 'AMBIGUO' || item.duplicado_em_importacao_anterior || (item.duplicado_no_arquivo && !item.duplicidade_revisada) || (item.revisao_status !== undefined && item.revisao_status !== 'RESOLVIDA'))
+export function contabilPreviewBlocksConfirmation(items: ConfirmationBlockItem[], foraPeriodo: number, arquivoJaImportado = false, historicoSemPeriodo = 0): boolean {
+  return arquivoJaImportado || foraPeriodo > 0 || historicoSemPeriodo > 0 || items.some(item => item.valor_total_invalido || item.combustivel_status === 'AMBIGUO' || (item.incompatibilidade_regra_arla32?.status === 'PENDENTE') || (item.duplicado_em_importacao_anterior && !item.duplicidade_revisada) || (item.duplicado_no_arquivo && !item.duplicidade_revisada) || (item.revisao_status !== undefined && item.revisao_status !== 'RESOLVIDA'))
 }

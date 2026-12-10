@@ -8,9 +8,17 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 
 export const contabilidadeImportRoutes = Router();
 contabilidadeImportRoutes.use(requireMethodRole());
 contabilidadeImportRoutes.get('/', controller.list);
+contabilidadeImportRoutes.get('/historico', controller.listHistory);
+contabilidadeImportRoutes.get('/historico/:id', controller.getHistory);
 contabilidadeImportRoutes.post('/analisar', upload.single('arquivo'), controller.analyze);
 contabilidadeImportRoutes.post('/:id/confirmar', controller.confirm);
+contabilidadeImportRoutes.post('/:id/confirmar-prontos', requireRole('ADMIN', 'OPERADOR'), controller.confirmReady);
+contabilidadeImportRoutes.get('/previas', requireRole('ADMIN', 'OPERADOR'), controller.listPreviews);
+contabilidadeImportRoutes.get('/previas/:id', requireRole('ADMIN', 'OPERADOR'), controller.getPreview);
+contabilidadeImportRoutes.post('/previas/:id/cancelar', requireRole('ADMIN'), controller.cancelPreview);
 contabilidadeImportRoutes.get('/:id', controller.get);
+contabilidadeImportRoutes.patch('/:id/itens/obra', requireRole('ADMIN','OPERADOR'), controller.assignWork);
+contabilidadeImportRoutes.patch('/:id/itens/frota', requireRole('ADMIN', 'OPERADOR'), controller.assignFleet);
 contabilidadeImportRoutes.patch('/:id/itens/:itemId', controller.update);
 contabilidadeImportRoutes.patch('/:id/itens/:linhaOriginal/decisao', controller.decideShared);
 contabilidadeImportRoutes.patch('/:id/itens/:linhaOriginal/revisao', requireRole('ADMIN'), controller.reviewItem);

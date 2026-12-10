@@ -4,18 +4,46 @@
 !.env.test.example
 !.env.docker.example
 !.env.prod.example
+!.env.*.example
+*.env.local
+*.pem
+*.key
+*.p12
+*.pfx
+/secrets/
 
 # Produção e backups nunca devem ser versionados.
 /backups/
 *.dump
 *.sql.gz
 *.tar
+*.bak
+*.backup
+*.old
+*.tmp
+*.temp
+*.swp
+*~
 
 node_modules/
 dist/
 build/
 
 *.log
+/logs/
+
+# Local editor and operational mapping files.
+/.vscode/
+/frotas_homologacao.csv
+/prefixos_homologacao.csv
+/uploads/
+/exports/
+/exportacoes/
+/planilhas-reais/
+/dados-reais/
+/relatorios-financeiros/
+/*-dados-reais.*
+/*-real.*
 
 # Operational workbooks are supplied outside the repository and must not be versioned.
 /TERCEIROS.xlsx
@@ -23,6 +51,21 @@ build/
 /abast0104.xlsx
 /ABAST0312.xlsx
 /arquivos-analise/
+
+# Company data and generated exports/evidence; keep technical Markdown and source fixtures.
+/docs/reconciliacao-013009OS/
+/docs/etapa-5/exportacoes/
+/docs/etapa-7/exemplos/
+/docs/etapa-7/validacao/*.json
+/docs/etapa-7/validacao/*.png
+/docs/etapa-7/validacao/*.tap
+/docs/etapa-8/exemplos/
+/docs/etapa-8/validacao/*.json
+/docs/etapa-8/validacao/*.png
+/docs/etapa-8/validacao/*.tap
+/docs/etapa-9/exemplos/
+/docs/etapa-9/validacao-*.json
+/docs/etapa-10/exemplos/
 
 .DS_Store
 Thumbs.db

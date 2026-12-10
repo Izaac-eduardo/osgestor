@@ -51,6 +51,16 @@ export interface ImportExecucao {
   fim: string;
   funcionarioId?: string;
 }
+export interface ImportExecucaoInconsistencia {
+  tipo: "INCOMPLETA" | "ORFA" | "AMBIGUA";
+  textoOriginal: string;
+  funcionarioOriginal?: string;
+  funcionarioCodigoOriginal?: string;
+  inicio?: string;
+  fim?: string;
+  origemLinha?: number;
+  motivo: string;
+}
 export interface NaturezaConfirmacao {
   id: string;
   estado: "ATIVA" | "INVALIDADA" | "REVOGADA";
@@ -77,6 +87,7 @@ export interface ImportOrder {
   prestadorTerceiro?: string;
   itens: ImportItem[];
   execucoes: ImportExecucao[];
+  inconsistenciasExecucao?: ImportExecucaoInconsistencia[];
   totalOrigem?: number;
   statusPreview: ImportStatus;
   pendencias: string[];

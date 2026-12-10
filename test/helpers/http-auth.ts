@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { pool } from '../../src/config/database.js';
 import { hashPassword } from '../../src/services/password.service.js';
+import { getTestDatabaseName } from '../../src/config/test-database-guard.js';
 
 const prefix = `m5714http_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
 const password = 'Senha HTTP PoliFrota 2026!';
 
 export async function authenticateHttpFixture(base: string): Promise<{ cookie: string; cleanup: () => Promise<void> }> {
   const database = await pool.query<{ current_database: string }>('SELECT current_database()');
-  assert.equal(database.rows[0]?.current_database, 'oficina_teste_fase051');
+  assert.equal(database.rows[0]?.current_database, getTestDatabaseName());
   const username = `${prefix}_admin`;
   const passwordHash = await hashPassword(password);
   const user = (await pool.query<{ id: string }>(

@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { PoolClient } from 'pg';
-import { addPending, importedServiceOrigin, matchPreview, parsePoliOs, refreshNaturezaFromServiceClassifications, refreshServiceClassificationPending, resolveManualStatus, validateServiceClassificationsForConfirmation, type ParsedOs } from '../imports/poli-os.js';
+import { addPending, importedServiceOrigin, matchPreview, parsePoliOs, refreshNaturezaFromServiceClassifications, refreshPoliPreviewStatus, refreshServiceClassificationPending, resolveManualStatus, validateServiceClassificationsForConfirmation, type ManualResolution, type ParsedOs } from '../imports/poli-os.js';
 import { pool } from '../config/database.js';
 import { resolveLancadorFuncionarioId } from '../services/lancadores-os.service.js';
 import { ordemServicoStatuses } from '../services/ordens-servico.service.js';
@@ -241,7 +241,7 @@ export async function resolve(request: Request, response: Response): Promise<voi
     refreshNaturezaFromServiceClassifications(item);
     item.pendencias = item.pendencias.filter(value => !value.startsWith('CLASSIFICACAO_SERVICO_PENDENTE'));
     refreshServiceClassificationPending(item.pendencias, item.itens);
-    item.statusPreview = item.pendencias.length ? 'REQUER_REVISAO' : 'PRONTA';
+    refreshPoliPreviewStatus(item);
     if (!await saveResolvedItem(tokenOf(request), item, before, request.authUser)) { response.status(404).json({ message: notFoundMessage }); return; }
     response.json(item);
     return;
@@ -277,10 +277,12 @@ export async function resolve(request: Request, response: Response): Promise<voi
   if (body.status !== undefined) resolveManualStatus(item, body.status as string);
   item.pendencias = [];
   if (!item.frotaId) addPending(item.pendencias, 'FROTA_PENDENTE');
+  if (!item.obraId) addPending(item.pendencias, 'OBRA_PENDENTE');
   if (!item.natureza) addPending(item.pendencias, 'NATUREZA_PENDENTE');
   if (!item.status) addPending(item.pendencias, 'STATUS_PENDENTE');
   if (!item.problema && !item.itens.length) addPending(item.pendencias, 'DADOS_INCOMPLETOS');
-  item.statusPreview = item.pendencias.length ? 'REQUER_REVISAO' : 'PRONTA';
+  if (item.inconsistenciasExecucao?.length) for (const inconsistency of item.inconsistenciasExecucao) addPending(item.pendencias, `EXECUCAO_${inconsistency.tipo}`);
+  refreshPoliPreviewStatus(item);
   try {
     if (!await saveResolvedItem(tokenOf(request), item, before, request.authUser)) { response.status(404).json({ message: notFoundMessage }); return; }
   } catch (error) {
@@ -321,7 +323,12 @@ async function saveResolvedItem(
       'SELECT arquivo_nome,origem_sistema,hash_arquivo,tipo_importacao FROM importacoes_os WHERE id=$1 AND status=\'ATIVA\' AND expires_at > now() FOR UPDATE', [token],
     )).rows[0];
     if (!importacao) { await client.query('ROLLBACK'); return false; }
-    await persistManualResolutions(client, { arquivoNome: importacao.arquivo_nome, origemSistema: importacao.origem_sistema as 'POLI' | 'VEGA', hashArquivo: importacao.hash_arquivo, tamanhoArquivo: 0, tipoImportacao: importacao.tipo_importacao }, item, actor);
+    const previousResolutions = Array.isArray(before.manual_resolucoes) ? before.manual_resolucoes as ManualResolution[] : [];
+    const currentResolutions = item.manualResolucoes ?? [];
+    const removedResolutions = previousResolutions.filter(previous => !currentResolutions.some(current =>
+      current.campo === previous.campo && current.identificadorOriginal === previous.identificadorOriginal,
+    ));
+    await persistManualResolutions(client, { arquivoNome: importacao.arquivo_nome, origemSistema: importacao.origem_sistema as 'POLI' | 'VEGA', hashArquivo: importacao.hash_arquivo, tamanhoArquivo: 0, tipoImportacao: importacao.tipo_importacao }, item, actor, removedResolutions);
     const result = await client.query(
       `UPDATE importacoes_os_itens i SET payload_json=$1,status_preview=$2,pendencias_json=$3,updated_at=now()
        FROM importacoes_os x WHERE i.importacao_id=x.id AND x.id=$4 AND x.status='ATIVA' AND x.expires_at > now() AND i.numero_os=$5`,
@@ -383,7 +390,7 @@ export async function confirm(request: Request, response: Response): Promise<voi
   const client=await pool.connect();
   try {
     for (const item of selected) { try {
-      if (!item.frotaId || !item.natureza || !item.status) throw new Error('Dados obrigatórios ausentes na prévia.');
+      if (!item.obraId || !item.frotaId || !item.natureza || !item.status) throw new Error('Dados obrigatórios ausentes na prévia.');
       await client.query('BEGIN');
       const importacao = (await client.query<{ arquivo_nome: string; origem_sistema: string; hash_arquivo: string }>(
         'SELECT arquivo_nome,origem_sistema,hash_arquivo FROM importacoes_os WHERE id=$1 FOR UPDATE', [token],

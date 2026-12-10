@@ -11,14 +11,16 @@ import { FleetsList } from '../components/fleets/FleetsList'
 import { createFleet, deleteFleet, getFleet, getFleets, updateFleet, updateFleetStatus } from '../services/fleets'
 import { PrefixosFrotaPage } from './PrefixosFrotaPage'
 import type { Fleet, FleetPayload, FleetStatus } from '../types/fleets'
+import { LotacaoFrotasPage } from './LotacaoFrotasPage'
 
 const message = (error: unknown, fallback: string) => axios.isAxiosError<{ message?: string }>(error) && [400, 404, 409].includes(error.response?.status ?? 0) ? error.response?.data?.message || fallback : fallback
 export function FrotasPage() {
-  const [tab, setTab] = useState<'frotas' | 'prefixos'>('frotas')
+  const [tab, setTab] = useState<'frotas' | 'prefixos' | 'lotacao'>('frotas')
   return <><nav className="fleet-tabs" aria-label="Cadastros de frota">
     <button className={'button button--' + (tab === 'frotas' ? 'primary' : 'secondary')} aria-pressed={tab === 'frotas'} onClick={() => setTab('frotas')}>Frotas / Equipamentos</button>
     <button className={'button button--' + (tab === 'prefixos' ? 'primary' : 'secondary')} aria-pressed={tab === 'prefixos'} onClick={() => setTab('prefixos')}>Prefixos</button>
-  </nav>{tab === 'frotas' ? <FleetRegister /> : <PrefixosFrotaPage />}</>
+    <button className={'button button--' + (tab === 'lotacao' ? 'primary' : 'secondary')} aria-pressed={tab === 'lotacao'} onClick={() => setTab('lotacao')}>Lotação / Histórico</button>
+  </nav>{tab === 'frotas' ? <FleetRegister /> : tab === 'prefixos' ? <PrefixosFrotaPage /> : <LotacaoFrotasPage />}</>
 }
 function FleetRegister() {
   const [items, setItems] = useState<Fleet[]>([])

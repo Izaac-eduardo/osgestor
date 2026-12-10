@@ -2,6 +2,8 @@ import * as XLSX from 'xlsx';
 import { createHash } from 'node:crypto';
 import { normalizeSearchText } from '../utils/text.js';
 import { normalizeExternalFleetIdentifier } from '../services/frota-identificadores.service.js';
+import { arlaPolicy } from './contabilidade-arla.js';
+import { normalizedAccountingSignature } from './contabilidade-normalized-signature.js';
 
 export const CONTABILIDADE_ORIGIN = 'CONTABILIDADE';
 export const CONTABILIDADE_INICIO_OPERACAO = '2026-11-01';
@@ -14,6 +16,8 @@ export function canDecideContabilSharedExpense(role: string | null | undefined):
 export function applyContabilSharedDecision(decision: ContabilDecision): ContabilDespesaCompartilhadaStatus { return decision === 'APROVAR' ? 'APROVADA' : decision === 'DESCONSIDERAR' ? 'DESCONSIDERADA' : 'AGUARDANDO_DECISAO'; }
 
 export interface ContabilLancamento {
+  identificadorOcorrencia: string;
+  planilhaIndice: number;
   planilhaOriginal: string;
   linhaOriginal: number;
   dadosOriginais: Record<string, unknown>;
@@ -39,6 +43,7 @@ export interface ContabilLancamento {
   combustivelStatus: ContabilCombustivelStatus;
   valorTotalInvalido: boolean;
   fingerprint: string;
+  assinaturaNormalizada: string;
 }
 
 const aliases: Record<string, string[]> = {
@@ -67,10 +72,11 @@ const classify = (value: string | null): ContabilClassification => {
   if (v === 'CUSTO SERVICOS') return 'SERVICOS_TERCEIRIZADOS';
   return 'PENDENTE';
 };
-export function classifyContabilSpecialStatus(produto: string | null, subcentro: string | null): { despesaCompartilhadaStatus: ContabilDespesaCompartilhadaStatus; combustivelStatus: ContabilCombustivelStatus } {
+export function classifyContabilSpecialStatus(produto: string | null, subcentro: string | null, source?: { codigoProdutoOriginal?: string | null; produtoOriginal?: string | null; tipoMovimentacaoOriginal?: string | null; dataConta?: string | null }): { despesaCompartilhadaStatus: ContabilDespesaCompartilhadaStatus; combustivelStatus: ContabilCombustivelStatus } {
   const product = normalizeSearchText(produto ?? '').replace(/\s+/g, ' ').trim();
   const reliableFuel = new Set(['OLEO DIESEL S10 - COMUM', 'OLEO DIESEL S500 - COMUM', 'GASOLINA COMUM VARIAS DISTRIBUIDORAS', 'ETANOL HIDRATADO COMUM']).has(product);
   if (reliableFuel) return { despesaCompartilhadaStatus: 'FORA_ESCOPO_COMBUSTIVEL', combustivelStatus: 'FORA_ESCOPO_COMBUSTIVEL' };
+  if (source && arlaPolicy(source) === 'SAIDA') return { despesaCompartilhadaStatus: 'AGUARDANDO_DECISAO', combustivelStatus: null };
   if (normalizeSubcentro(subcentro) === 'FROTAS DIVERSAS') return { despesaCompartilhadaStatus: 'AGUARDANDO_DECISAO', combustivelStatus: null };
   return { despesaCompartilhadaStatus: 'NAO_COMPARTILHADA', combustivelStatus: null };
 }
@@ -79,9 +85,9 @@ const fingerprint = (row: Record<string, unknown>): string => createHash('sha256
 export function parseContabilidade(buffer: Buffer, filename = 'arquivo.xlsx'): ContabilLancamento[] {
   const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: false, raw: false });
   const output: ContabilLancamento[] = [];
-  for (const sheetName of workbook.SheetNames) {
+  for (const [planilhaIndice, sheetName] of workbook.SheetNames.entries()) {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName]!, { header: 1, defval: null, raw: false });
-    const headerRow = rows.findIndex(row => required.every(field => {
+    const headerRow = rows.findIndex(row => required.filter(field => field !== 'subcentro').every(field => {
       const names = aliases[field]!.map(header); return row.some(value => names.includes(header(value)));
     }));
     if (headerRow < 0) continue;
@@ -94,13 +100,14 @@ export function parseContabilidade(buffer: Buffer, filename = 'arquivo.xlsx'): C
       if (Object.values(original).every(value => text(value) === null)) continue;
       const lancamento = date(cell(row, 'dataLancamento')); const conta = date(cell(row, 'dataConta'));
       const data = {
-        planilhaOriginal: sheetName, linhaOriginal: i + 1, dadosOriginais: original,
+        identificadorOcorrencia: `aba-${planilhaIndice}-linha-${i + 1}`, planilhaIndice, planilhaOriginal: sheetName, linhaOriginal: i + 1, dadosOriginais: original,
         controleOriginal: text(cell(row, 'controle')), dataLancamentoOriginal: lancamento.original, dataContaOriginal: conta.original, dataLancamento: lancamento.iso, dataConta: conta.iso,
         notaOriginal: text(cell(row, 'nota')), codigoProdutoOriginal: text(cell(row, 'codigoProduto')), produtoOriginal: text(cell(row, 'produto')), tipoMovimentacaoOriginal: text(cell(row, 'tipoMovimentacao')),
         quantidade: number(cell(row, 'quantidade')), valorUnitario: number(cell(row, 'valorUnitario')), valorTotal: number(cell(row, 'valorTotal')), valorTotalInvalido: text(cell(row, 'valorTotal')) !== null && number(cell(row, 'valorTotal')) === null, subcentroCodigoOriginal: text(cell(row, 'subcentroCodigo')), subcentroOriginal: text(cell(row, 'subcentro')), planoContasCodigoOriginal: text(cell(row, 'planoCodigo')), planoContasOriginal: text(cell(row, 'plano')), categoriaContabil: text(cell(row, 'plano')) ?? 'NAO_INFORMADO',
       };
-      const special = classifyContabilSpecialStatus(data.produtoOriginal, data.subcentroOriginal);
-      output.push({ ...data, classificacao: classify(data.planoContasOriginal), ...special, fingerprint: fingerprint({ ...original, __planilha: sheetName, __linha: i + 1 }) });
+      const special = classifyContabilSpecialStatus(data.produtoOriginal, data.subcentroOriginal, data);
+      if (columns.subcentro === -1 && arlaPolicy(data) !== 'TRANSFERENCIA') throw new Error('Arquivo incompatível: coluna SubCentro obrigatória para lançamentos que não são transferências de ARLA 32.');
+      output.push({ ...data, classificacao: classify(data.planoContasOriginal), ...special, fingerprint: fingerprint({ ...original, __planilha: sheetName, __linha: i + 1 }), assinaturaNormalizada: normalizedAccountingSignature({ ...data, dadosOriginais: original }) });
     }
   }
   if (!output.length) throw new Error(`Arquivo incompatível: nenhum relatório contábil foi encontrado em ${filename}.`);

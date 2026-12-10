@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -9,7 +10,7 @@ import { getDesempenhoOficina } from '../src/services/manutencao-financeira.serv
 const filters = { data_inicio: '2026-09-01', data_fim: '2026-09-30' };
 
 test('exportação do desempenho reconcilia Excel, PDF e serviço compartilhado', async () => {
-  assert.equal((await pool.query('SELECT current_database()')).rows[0].current_database, 'oficina_teste_fase051');
+  assert.equal((await pool.query('SELECT current_database()')).rows[0].current_database, getTestDatabaseName());
   const performance = await getDesempenhoOficina(filters) as { valor_servicos_internos: string; detalhes: Array<{ valor: string }>; linhas_abertas: number; linhas_finalizadas: number };
   const excel = await exportDesempenhoOficinaExcel(filters);
   const pdf = await exportDesempenhoOficinaPdf(filters);

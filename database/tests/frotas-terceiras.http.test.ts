@@ -7,10 +7,12 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { pool } from '../../src/config/database.js';
 import { app } from '../../src/app.js';
+import { authenticateHttpFixture, httpHeaders } from '../../test/helpers/http-auth.js';
 
 test('HTTP: CRUD de frotas terceiras, filtros e validações em schema isolado', async () => {
   const schema = 'test_frotas_terceiras_' + randomUUID().replace(/-/g, '');
   let server: Server | undefined;
+  let auth: Awaited<ReturnType<typeof authenticateHttpFixture>> | undefined;
   let schemaCreated = false;
   const previousOptions = pool.options.options;
   pool.options.options = ((previousOptions ?? '') + ' -c search_path=' + schema + ',public').trim();
@@ -31,8 +33,9 @@ test('HTTP: CRUD de frotas terceiras, filtros e validações em schema isolado',
     const inactive = (await pool.query("INSERT INTO abastecimento_terceiros(nome,status) VALUES ('INATIVO','INATIVO') RETURNING id")).rows[0]!.id;
     server = await new Promise<Server>(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
     const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    auth = await authenticateHttpFixture(base);
     const request = async (path: string, method = 'GET', body?: unknown) => {
-      const response = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const response = await fetch(base + path, { method, headers: { ...httpHeaders(auth!.cookie), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
       return { status: response.status, body: response.status === 204 ? null : await response.json() };
     };
 
@@ -73,7 +76,8 @@ test('HTTP: CRUD de frotas terceiras, filtros e validações em schema isolado',
     assert.equal((await request('/abastecimento/frotas-terceiras/' + firstId, 'PUT', { identificacao: ' ', tipo: 'PLACA' })).status, 400);
     assert.equal((await request('/abastecimento/frotas-terceiras/' + firstId + '/status', 'PATCH', { status: 'INVALIDO' })).status, 400);
   } finally {
-    if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
+    if (server) { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve())); }
+    if (auth) await auth.cleanup();
     pool.options.options = previousOptions;
     if (schemaCreated) { await pool.query('SET search_path TO public'); await pool.query('DROP SCHEMA ' + schema + ' CASCADE'); }
     await pool.end();

@@ -208,6 +208,24 @@ test('preserva o índice lógico do serviço em cada execução Vega', () => {
   assert.deepEqual(parsed.execucoes.map(value => value.funcionarioOriginal), ['JOAO LUCAS', 'JOAO LUCAS', 'JOSIEL DE', 'LUCAS EDUARDO']);
 });
 
+test('associa continuacoes ao servico sem duplicar valor e preserva execucao incompleta', () => {
+  const rows: unknown[][] = Array.from({ length: 9 }, () => Array(40).fill(null));
+  rows[0]![0] = 'O. S.'; rows[0]![6] = 'Data O.S'; rows[0]![30] = 'Placa';
+  rows[1]![0] = 970111; rows[1]![6] = '10/10/2026'; rows[1]![30] = 'PA901';
+  rows[2]![8] = 'Encerrada por Venda';
+  rows[5]![3] = 1919; rows[5]![5] = 'MAO DE OBRA MECANICO'; rows[5]![19] = 'Inicio em 10/10/2026 08:00 Termino em 10/10/2026 09:30'; rows[5]![24] = 1112; rows[5]![26] = 'EXECUTOR A'; rows[5]![30] = 1; rows[5]![32] = 150; rows[5]![38] = 150;
+  rows[6]![19] = 'Inicio em 10/10/2026 08:30 Termino em 10/10/2026 09:30'; rows[6]![26] = 'EXECUTOR B';
+  rows[7]![19] = 'Inicio em 10/10/2026 11:10'; rows[7]![26] = 'EXECUTOR C';
+  const sheet = XLSX.utils.aoa_to_sheet(rows); const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, sheet, 'OS');
+  const parsed = parsePoliOs(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }), 'multi-executor.xlsx')[0]!;
+  assert.equal(parsed.itens.length, 1);
+  assert.equal(parsed.itens[0]!.total, 150);
+  assert.deepEqual(parsed.execucoes.map(value => [value.funcionarioOriginal, value.serviceItemIndex, value.fim]), [['EXECUTOR A', 0, '2026-10-10T09:30:00'], ['EXECUTOR B', 0, '2026-10-10T09:30:00'], ['EXECUTOR C', 0, null]]);
+  assert.equal(parsed.inconsistenciasExecucao?.[0]?.tipo, 'INCOMPLETA');
+  assert.equal(parsed.inconsistenciasExecucao?.[0]?.funcionarioOriginal, 'EXECUTOR C');
+  assert.ok(parsed.pendencias.some(value => value === 'EXECUCAO_INCOMPLETA'));
+});
+
 test('preserva status original e distingue origem automatica de resolucao manual', () => {
   const parseStatus = (status: string) => {
     const rows: unknown[][] = Array.from({ length: 4 }, () => Array(40).fill(null));

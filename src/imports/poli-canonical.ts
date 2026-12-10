@@ -48,7 +48,7 @@ export interface PoliService extends PoliItemProvenance {
 export interface PoliExecution extends PoliItemProvenance {
   funcionarioOriginal: string;
   inicio: string;
-  fim: string;
+  fim: string | null;
   servicoSequenciaImportacao?: number;
   serviceItemIndex?: number;
   funcionarioId?: string;

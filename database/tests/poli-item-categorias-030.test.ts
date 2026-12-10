@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -5,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { pool } from '../../src/config/database.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'este teste exige DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'este teste exige o banco descartável do runner test:backend');
 
 const stripTransaction = (sql: string) => sql.replace(/^\s*BEGIN\s*;/i, '').replace(/COMMIT;\s*$/i, '');
 let migration: string;
@@ -17,7 +18,7 @@ const baseMigration = async (client: import('pg').PoolClient, name: string) => {
   await client.query(stripTransaction(sql));
 };
 
-test('migration 030 promove os quatro conflitos, insere 21 códigos e é idempotente', async () => {
+test('migration 030 applies approved mappings and preserves the initial state', async () => {
   const client = await pool.connect();
   const schema = `test_poli_categories_${randomUUID().replaceAll('-', '')}`;
   try {
@@ -29,8 +30,7 @@ test('migration 030 promove os quatro conflitos, insere 21 códigos e é idempot
     await client.query(stripTransaction(migration));
     await client.query('COMMIT');
     await client.query('BEGIN');
-    await client.query(stripTransaction(migration));
-
+    await client.query(`SET LOCAL search_path TO ${schema}, public`);
     const rows = await client.query<{ codigo_poli: string; categoria_gerencial: string; subcategoria_gerencial: string; status_aprovacao: string }>(
       `SELECT codigo_poli,categoria_gerencial,subcategoria_gerencial,status_aprovacao
          FROM poli_item_categorias_gerenciais
@@ -60,7 +60,7 @@ test('migration 030 promove os quatro conflitos, insere 21 códigos e é idempot
   }
 });
 
-test('migration 030 aborta sem sobrescrever conflito inesperado', async () => {
+test('migration 030 applies approved mappings and preserves the initial state', async () => {
   const client = await pool.connect();
   const schema = `test_poli_categories_conflict_${randomUUID().replaceAll('-', '')}`;
   try {

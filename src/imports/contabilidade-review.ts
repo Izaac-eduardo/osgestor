@@ -1,5 +1,6 @@
 import { getAccountingMaintenanceExclusionReason } from '../services/maintenance-accounting-eligibility.js'
 import { normalizeSearchText } from '../utils/text.js'
+import { arlaPolicy, type ArlaSource } from './contabilidade-arla.js'
 
 export const contabilReviewNatures = ['PECAS_MATERIAIS_MANUTENCAO', 'SERVICOS_TERCEIRIZADOS', 'PNEUS', 'OLEOS_LUBRIFICANTES', 'MATERIAIS_ELETRICOS', 'FERRAGENS_PARAFUSOS', 'USO_E_CONSUMO', 'ESTOQUE_ALMOXARIFADO', 'FORA_ESCOPO', 'PENDENTE'] as const
 export type ContabilReviewNature = typeof contabilReviewNatures[number]
@@ -16,7 +17,13 @@ const hasFleet = (subcentro: string | null | undefined): boolean => { const valu
 const stockWords = /(?:ALMOXARIFADO|ESTOQUE|DEPOSITO|ARMAZEM)/
 const directMaterial = (natureza: ContabilReviewNature, subcentro: string | null, motivo: string, confianca: ContabilReviewConfidence = 'ALTA', fleetResolved?: boolean): ContabilReviewSuggestion => { const identified = fleetResolved ?? hasFleet(subcentro); return { natureza, destinacao: identified ? 'APLICACAO_DIRETA_FROTA' : 'PENDENTE', classificacao: 'PECAS_EXTERNAS', confianca, motivo: identified ? `${motivo} Frota identificada; aplicação direta sugerida.` : `${motivo} Frota não identificada; revisão necessária.` } }
 
-export function suggestContabilReview(product: string | null, plan: string | null, subcentro: string | null, fleetResolved?: boolean): ContabilReviewSuggestion {
+export function suggestContabilReview(product: string | null, plan: string | null, subcentro: string | null, fleetResolved?: boolean, source?: ArlaSource, arlaVersion = 1): ContabilReviewSuggestion {
+  const arla = source ? arlaPolicy(source, arlaVersion) : null
+  if (arla === 'TRANSFERENCIA') return { natureza: 'FORA_ESCOPO', destinacao: 'FORA_DO_ESCOPO', classificacao: 'PENDENTE', confianca: 'ALTA', motivo: 'Transferência interna de ARLA 32: desconsiderada automaticamente, sem custo efetivo.' }
+  if (arla === 'NAO_PREVISTA') return { natureza: 'PENDENTE', destinacao: 'PENDENTE', classificacao: 'PENDENTE', confianca: 'BAIXA', motivo: 'Movimentação de ARLA 32 não prevista: exige revisão administrativa e não gera custo automático.' }
+  if (arla === 'SAIDA') {
+    return { natureza: 'USO_E_CONSUMO', destinacao: 'NAO_APLICAVEL', classificacao: 'PECAS_EXTERNAS', confianca: 'ALTA', motivo: 'Saída de ARLA 32 a partir de 01/12/2026: despesa compartilhada, sem atribuição individual de frota.' }
+  }
   const p = normalize(product); const c = normalize(plan); const exclusion = getAccountingMaintenanceExclusionReason(product)
   if (exclusion || /^(?:OLEO DIESEL|GASOLINA|ETANOL)(?:\s|$)/.test(p)) return { natureza: 'FORA_ESCOPO', destinacao: 'FORA_DO_ESCOPO', classificacao: 'PENDENTE', confianca: 'ALTA', motivo: exclusion ? `Exclusão contábil: ${exclusion}.` : 'Combustível fora do custo de manutenção.' }
   if (stockWords.test(`${p} ${normalize(subcentro)}`)) return { natureza: 'ESTOQUE_ALMOXARIFADO', destinacao: 'ESTOQUE_ALMOXARIFADO', classificacao: 'PENDENTE', confianca: 'ALTA', motivo: 'Descrição ou destinação indica estoque/almoxarifado.' }

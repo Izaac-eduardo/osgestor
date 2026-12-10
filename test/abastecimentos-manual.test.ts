@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -12,7 +13,7 @@ import { searchSubstitutionTargets } from '../src/services/abastecimentos-import
 import { testCatalog } from './support/fixtures.js';
 
 test('homologação funcional do lançamento manual', async () => {
-  assert.equal((await pool.query<{ current_database: string }>('SELECT current_database()')).rows[0]?.current_database, 'oficina_test');
+  assert.equal((await pool.query<{ current_database: string }>('SELECT current_database()')).rows[0]?.current_database, getTestDatabaseName());
   const catalog = await testCatalog();
   const suffix = Date.now().toString();
   const points: string[] = [];

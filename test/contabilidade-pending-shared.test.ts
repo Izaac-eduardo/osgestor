@@ -29,7 +29,7 @@ test('erros efetivos continuam bloqueando a confirmação', () => {
   assert.equal(contabilPreviewBlocksConfirmation([item()], 1), true);
   assert.equal(contabilPreviewBlocksConfirmation([item()], 0, true), true);
   assert.equal(contabilPreviewBlocksConfirmation([item()], 0, false, 1), true);
-  assert.equal(contabilPreviewBlocksConfirmation([item()], 0, false, 0, true), true);
+  assert.equal(contabilPreviewBlocksConfirmation([item()], 0, false, 0), false);
 });
 
 test('a prévia separa classificação pendente, compartilhada pendente e combustível excluído', () => {

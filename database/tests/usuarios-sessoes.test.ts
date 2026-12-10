@@ -1,11 +1,13 @@
+import { getTestDatabaseName } from '../../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { PoolClient } from 'pg';
 import { pool } from '../../src/config/database.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'este teste exige DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'este teste exige o banco descartável do runner test:backend');
 
 const expectConstraintFailure = async (client: PoolClient, query: string, values: unknown[]) => {
   await client.query('SAVEPOINT constraint_case');
@@ -16,23 +18,29 @@ const expectConstraintFailure = async (client: PoolClient, query: string, values
 
 test('migration 027 cria usuarios e sessoes com integridade e sem contas automáticas', async () => {
   const client = await pool.connect();
+  const schema = `test_users_sessions_${randomUUID().replaceAll('-', '')}`;
   try {
     await client.query('BEGIN');
+    if (!/^test_users_sessions_[a-f0-9]{32}$/.test(schema)) throw new Error('Unexpected test schema name.');
+    await client.query(`CREATE SCHEMA ${schema}`);
+    await client.query(`SET LOCAL search_path TO ${schema}, public`);
+    const migration = await readFile(new URL('../migrations/027_usuarios_sessoes.sql', import.meta.url), 'utf8');
+    await client.query(migration.replace(/^\s*BEGIN\s*;/i, '').replace(/COMMIT;\s*$/i, ''));
 
     const tables = await client.query<{ table_name: string }>(`
       SELECT table_name
       FROM information_schema.tables
-      WHERE table_schema = 'public' AND table_name IN ('usuarios', 'sessoes')
+      WHERE table_schema = $1 AND table_name IN ('usuarios', 'sessoes')
       ORDER BY table_name
-    `);
+    `, [schema]);
     assert.deepEqual(tables.rows.map(row => row.table_name), ['sessoes', 'usuarios']);
 
     const userColumns = await client.query<{ column_name: string; is_nullable: string; column_default: string | null }>(`
       SELECT column_name, is_nullable, column_default
       FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'usuarios'
+      WHERE table_schema = $1 AND table_name = 'usuarios'
       ORDER BY ordinal_position
-    `);
+    `, [schema]);
     assert.deepEqual(userColumns.rows.map(row => row.column_name), [
       'id', 'username', 'email', 'password_hash', 'role', 'status',
       'created_at', 'updated_at', 'last_login_at', 'must_change_password',
@@ -52,9 +60,9 @@ test('migration 027 cria usuarios e sessoes com integridade e sem contas automá
     const indexes = await client.query<{ indexname: string }>(`
       SELECT indexname
       FROM pg_indexes
-      WHERE schemaname = 'public' AND tablename IN ('usuarios', 'sessoes')
+      WHERE schemaname = $1 AND tablename IN ('usuarios', 'sessoes')
       ORDER BY indexname
-    `);
+    `, [schema]);
     assert.deepEqual(indexes.rows.map(row => row.indexname), [
       'sessoes_active_expiry_idx',
       'sessoes_active_usuario_idx',
@@ -71,8 +79,8 @@ test('migration 027 cria usuarios e sessoes com integridade e sem contas automá
     const trigger = await client.query<{ trigger_name: string }>(`
       SELECT trigger_name
       FROM information_schema.triggers
-      WHERE event_object_schema = 'public' AND event_object_table = 'usuarios'
-    `);
+      WHERE event_object_schema = $1 AND event_object_table = 'usuarios'
+    `, [schema]);
     assert.deepEqual(trigger.rows.map(row => row.trigger_name), ['trg_usuarios_updated_at']);
 
     const existingUsers = await client.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM usuarios');

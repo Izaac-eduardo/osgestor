@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -10,12 +11,12 @@ import { createPrefixoFrota, deletePrefixoFrota, updatePrefixoFrota, updatePrefi
 import { hashPassword } from '../src/services/password.service.js';
 import type { AuthenticatedRequestUser } from '../src/types/auth.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'estes testes exigem DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'estes testes exigem DB_NAME=oficina_test');
 const prefix = `m5712_${randomUUID().replaceAll('-', '').slice(0, 8)}`;
 let actor: AuthenticatedRequestUser; const created = { obras: [] as string[], funcionarios: [] as string[], frotas: [] as string[], prefixos: [] as string[] };
 
 before(async () => {
-  const db = await pool.query<{ current_database: string }>('SELECT current_database()'); assert.equal(db.rows[0]?.current_database, 'oficina_test');
+  const db = await pool.query<{ current_database: string }>('SELECT current_database()'); assert.equal(db.rows[0]?.current_database, getTestDatabaseName());
   const passwordHash = await hashPassword('Senha cadastros 2026!');
   const user = (await pool.query<{ id: string; username: string; role: 'ADMIN'; status: 'ATIVO'; must_change_password: boolean }>(`INSERT INTO usuarios(username,email,password_hash,role,status,must_change_password) VALUES($1,$2,$3,'ADMIN','ATIVO',false) RETURNING id,username,role,status,must_change_password`, [`${prefix}admin`, `${prefix}@example.invalid`, passwordHash])).rows[0]!;
   actor = { ...user, sessionId: randomUUID(), tokenHash: 'cadastros-test-token' };

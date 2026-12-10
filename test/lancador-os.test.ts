@@ -1,10 +1,11 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import { strict as assert } from 'node:assert';
 import { test, after } from 'node:test';
 import { Pool } from 'pg';
 import { resolveLancadorFuncionarioId } from '../src/services/lancadores-os.service.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'estes testes exigem DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'estes testes exigem DB_NAME=oficina_test');
 
 const pool = new Pool({
   host: process.env.DB_HOST ?? 'localhost',

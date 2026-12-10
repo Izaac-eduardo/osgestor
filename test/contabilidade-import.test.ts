@@ -1,10 +1,11 @@
+import { importContabilidade, cleanupWorkFixture } from './helpers/contabilidade-work-fixture.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import * as XLSX from 'xlsx';
 import { pool } from '../src/config/database.js';
-import { importContabilidade, listContabilidadeItems, updateContabilidadeItem } from '../src/services/contabilidade-import.service.js';
+import { listContabilidadeItems, updateContabilidadeItem } from '../src/services/contabilidade-import.service.js';
 
 test('importador contábil classifica, preserva origem e bloqueia reimportação', async () => {
   const suffix = randomUUID().slice(0, 8).toUpperCase();
@@ -33,6 +34,6 @@ test('importador contábil classifica, preserva origem e bloqueia reimportação
   } finally {
     if (importId) { await pool.query('DELETE FROM lancamentos_contabeis WHERE importacao_id=$1', [importId]); await pool.query('DELETE FROM importacoes_contabeis WHERE id=$1', [importId]); }
     await pool.query('DELETE FROM frota_identificadores_externos WHERE identificador=$1 AND origem=\'CONTABILIDADE\'', [alias]);
-    await pool.end();
+    await cleanupWorkFixture(); await pool.end();
   }
 });

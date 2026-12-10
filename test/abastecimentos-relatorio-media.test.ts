@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -24,7 +25,7 @@ function pdfStreams(buffer: Buffer): string {
 
 test('relatório de abastecimentos reutiliza média de consumo por frota sem misturar produtos', async () => {
   const catalog = await testCatalog();
-  assert.equal((await pool.query<{ current_database: string }>('SELECT current_database()')).rows[0]?.current_database, 'oficina_test');
+  assert.equal((await pool.query<{ current_database: string }>('SELECT current_database()')).rows[0]?.current_database, getTestDatabaseName());
   const s10 = (await pool.query<{ id: string }>("SELECT id FROM abastecimento_produtos WHERE codigo='DIESEL_S10'")).rows[0]!;
   const fleets: string[] = [];
   const abastecimentos: string[] = [];

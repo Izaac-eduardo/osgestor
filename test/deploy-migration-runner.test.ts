@@ -1,12 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyMigration, allowedVersions, migrationChecksum, validateArguments, validateAppliedChecksum, validateControlColumns } from '../scripts/deploy-migration.js';
+import { applyMigration, allowedVersions, migrationChecksum, planMigrationsThrough, validateArguments, validateAppliedChecksum, validateControlColumns } from '../scripts/deploy-migration.js';
 
-test('migrations 039-044 resolvem o nome completo do arquivo SQL', () => {
+test('migrations 039-053 resolvem o nome completo do arquivo SQL', () => {
   assert.equal(validateArguments({ mode: 'preview', database: 'oficina', version: '039' }), '039_os_manutencao_sem_obra.sql');
   assert.equal(allowedVersions.get('042'), '042_contabilidade_despesas_compartilhadas.sql');
   assert.equal(allowedVersions.get('043'), '043_contabilidade_periodos_e_sobreposicao.sql');
   assert.equal(allowedVersions.get('044'), '044_revisao_importacao_contabil.sql');
+  for (const version of ['045', '046', '047', '048', '049', '050', '051', '052', '053']) assert.equal(allowedVersions.get(version)?.slice(0, 3), version);
+  assert.equal(validateArguments({ mode: 'preview', database: 'oficina', version: '053' }), '053_execucoes_os_incompletas.sql');
+});
+
+test('planeja aplicacao incremental em ordem e sem reaplicar migrations registradas', () => {
+  const applied = [...allowedVersions].filter(([version]) => version <= '045').map(([, file]) => ({ version: file, file_name: file, checksum_sha256: 'a'.repeat(64) }));
+  assert.deepEqual(planMigrationsThrough('053', applied).map(([, file]) => file), [...allowedVersions].filter(([version]) => version > '045').map(([, file]) => file));
+  assert.deepEqual(planMigrationsThrough('053', [...allowedVersions].map(([, file]) => ({ version: file, file_name: file, checksum_sha256: 'a'.repeat(64) }))), []);
+});
+
+test('recusa historico com lacuna antes de uma migration aplicada', () => {
+  const applied = [...allowedVersions].filter(([version]) => version <= '045' && version !== '043').map(([, file]) => ({ version: file, file_name: file, checksum_sha256: 'a'.repeat(64) }));
+  assert.throws(() => planMigrationsThrough('053', applied), /fora de/);
 });
 
 test('valida schema real com cinco colunas de controle', () => {

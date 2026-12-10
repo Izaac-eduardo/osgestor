@@ -1,4 +1,5 @@
 export type AccountingMaintenanceExclusionReason = 'PEDAGIO' | 'FRETE' | 'RASTREAMENTO' | 'ARLA_32';
+import { arlaPolicy, ARLA_RULE_MARKER } from '../imports/contabilidade-arla.js';
 
 export type SharedAccountingMaintenanceRow = {
   produto_original?: string | null;
@@ -7,9 +8,17 @@ export type SharedAccountingMaintenanceRow = {
   despesa_compartilhada_status?: string | null;
   frota_id?: string | null;
   data_conta?: string | Date | null;
+  codigo_produto_original?: string | null;
+  tipo_movimentacao_original?: string | null;
+  motivo_decisao?: string | null;
+  obra_id?: string | null;
+  decisao_duplicidade?: string | null;
 };
 
 export type MaintenanceAccountingFilters = {
+  obra_id?: string;
+  sem_obra?: boolean;
+  despesas_compartilhadas?: boolean;
   data_inicio: string;
   data_fim: string;
   frota_id?: string;
@@ -33,8 +42,9 @@ const trackingPrefixes = [
 ];
 const arlaComponentPrefixes = ['FILTRO', 'BOMBA', 'SENSOR', 'REPARO', 'REPARACAO', 'MANUTENCAO', 'CONSERTO', 'KIT REPARO', 'PECA'];
 
-export function getAccountingMaintenanceExclusionReason(product: string | null | undefined): AccountingMaintenanceExclusionReason | null {
+export function getAccountingMaintenanceExclusionReason(product: string | null | undefined, row?: SharedAccountingMaintenanceRow): AccountingMaintenanceExclusionReason | null {
   const normalized = normalize(product ?? '');
+  if (row?.motivo_decisao === ARLA_RULE_MARKER && arlaPolicy({ codigoProdutoOriginal: row.codigo_produto_original, produtoOriginal: product, tipoMovimentacaoOriginal: row.tipo_movimentacao_original, dataConta: row.data_conta instanceof Date ? row.data_conta.toISOString().slice(0, 10) : row.data_conta }) === 'SAIDA') return null;
   if (tollPhrases.some(phrase => normalized.includes(phrase))) return 'PEDAGIO';
   if (freightPrefixes.some(prefix => normalized === prefix || normalized.startsWith(`${prefix} `))) return 'FRETE';
   if (trackingPrefixes.some(prefix => normalized === prefix || normalized.startsWith(`${prefix} `))) return 'RASTREAMENTO';
@@ -61,7 +71,7 @@ export function buildAccountingMaintenanceExclusionSql(alias = 'l'): string {
     ...tollPhrases.map(phrase => `${normalizedProduct}LIKE '%${phrase}%'`),
     ...freightPrefixes.map(startsWithPhrase),
     ...trackingPrefixes.map(startsWithPhrase),
-    `(${hasArla32} AND NOT (${isArlaComponentOrRepair}))`,
+    `(${hasArla32} AND NOT (${isArlaComponentOrRepair}) AND NOT (COALESCE(${alias}.motivo_decisao,'')='${ARLA_RULE_MARKER}' AND ${alias}.data_conta >= DATE '2026-12-01' AND upper(btrim(translate(coalesce(${alias}.tipo_movimentacao_original,''), '${SQL_TRANSLATE_FROM}', '${SQL_TRANSLATE_TO}')))='SAIDA'))`,
   ];
   return `NOT (${excluded.join(' OR ')})`;
 }
@@ -75,17 +85,24 @@ export function accountingMaintenanceExclusionLabel(reason: AccountingMaintenanc
 }
 
 export function isApprovedDiverseMaintenanceExpense(row: SharedAccountingMaintenanceRow): boolean {
+  const arlaSharedSalida = row.motivo_decisao === ARLA_RULE_MARKER
+    && arlaPolicy({ codigoProdutoOriginal: row.codigo_produto_original, produtoOriginal: row.produto_original, tipoMovimentacaoOriginal: row.tipo_movimentacao_original, dataConta: row.data_conta instanceof Date ? row.data_conta.toISOString().slice(0, 10) : row.data_conta }) === 'SAIDA'
+    && row.frota_id == null;
   return row.despesa_compartilhada_status === 'APROVADA'
+    && row.decisao_duplicidade !== 'DESCONSIDERADA'
     && row.frota_id == null
-    && normalize(row.subcentro_original ?? '') === 'FROTAS DIVERSAS'
+    && (arlaSharedSalida || normalize(row.subcentro_original ?? '') === 'FROTAS DIVERSAS')
     && (row.classificacao === 'PECAS_EXTERNAS' || row.classificacao === 'SERVICOS_TERCEIRIZADOS')
-    && getAccountingMaintenanceExclusionReason(row.produto_original) === null;
+    && getAccountingMaintenanceExclusionReason(row.produto_original, row) === null;
 }
 
 export function matchesDiverseMaintenanceFilters(row: SharedAccountingMaintenanceRow, filters: MaintenanceAccountingFilters): boolean {
   if (!isApprovedDiverseMaintenanceExpense(row) || filters.frota_id || filters.frota_codigo || filters.origem === 'OS') return false;
+  if (filters.obra_id && row.obra_id !== filters.obra_id) return false;
+  if (filters.sem_obra && row.obra_id != null) return false;
   const date = row.data_conta instanceof Date ? row.data_conta.toISOString().slice(0, 10) : String(row.data_conta ?? '').slice(0, 10);
   if (!date || date < filters.data_inicio || date > filters.data_fim) return false;
+  if (row.classificacao === 'SERVICOS_TERCEIRIZADOS' && date < '2026-11-01') return false;
   const nature = filters.natureza ?? filters.categoria;
   return !nature || row.classificacao === nature;
 }

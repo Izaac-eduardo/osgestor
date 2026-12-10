@@ -21,7 +21,13 @@ export default defineConfig({
       '/ordens-servico': 'http://localhost:3000',
       '/prefixos-frota': 'http://localhost:3000',
       '/frotas': 'http://localhost:3000',
-      '/relatorios': 'http://localhost:3000',
+      '/lotacoes': 'http://localhost:3000',
+      '/relatorios': {
+        target: 'http://localhost:3000',
+        bypass(request) {
+          if (request.headers.accept?.includes('text/html')) return '/index.html'
+        },
+      },
       '/dashboard': 'http://localhost:3000',
       '/importacoes-os': 'http://localhost:3000',
       '/abastecimento': 'http://localhost:3000',

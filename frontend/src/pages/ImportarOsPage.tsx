@@ -66,6 +66,9 @@ const serviceEntries = (order: ImportOrder) =>
   order.itens
     .map((item, index) => ({ item, index }))
     .filter((entry) => entry.item.tipo === "SERVICO");
+const informativePendingCodes = new Set(["EXECUCAO_INCOMPLETA"]);
+const blockingPendingCodes = (order: ImportOrder) => order.pendencias.filter((value) => !informativePendingCodes.has(value));
+const informativePendingCodesForOrder = (order: ImportOrder) => order.pendencias.filter((value) => informativePendingCodes.has(value));
 
 export function ImportarOsPage() {
   const { isAdmin } = useAuth();
@@ -103,7 +106,7 @@ export function ImportarOsPage() {
   const counts = useMemo(
     () => ({
       all: items.length,
-      newReady: items.filter((x) => x.statusPreview === "NOVA").length,
+      newReady: items.filter((x) => x.statusPreview === "NOVA" || x.statusPreview === "PRONTA").length,
       updates: items.filter(
         (x) =>
           x.statusPreview === "ATUALIZACAO_DISPONIVEL" &&
@@ -459,7 +462,7 @@ export function ImportarOsPage() {
                     <strong>O.S. {order.numeroOs}</strong>
                     <small>
                       {order.frotaOriginal ?? "Frota não informada"} ·{" "}
-                      {order.obraId ? "Obra associada" : "Sem obra"}
+                      {order.obraId ? (projects.find((project) => project.id === order.obraId)?.nome ?? "Obra associada") : "Sem obra"}
                     </small>
                   </span>
                   <span
@@ -608,10 +611,16 @@ export function ImportarOsPage() {
                     </p>
                     {order.parecerOriginal && <p><b>Parecer Técnico (origem):</b> {order.parecerOriginal}</p>}
                     <div className="import-pending">
-                      <b>Pendências:</b>{" "}
-                      {order.pendencias.length
-                        ? order.pendencias.map(label).join(", ")
-                        : "Nenhuma pendência específica informada."}
+                      <b>Pendências impeditivas:</b>{" "}
+                      {blockingPendingCodes(order).length
+                        ? blockingPendingCodes(order).map(label).join(", ")
+                        : "Nenhuma."}
+                      {informativePendingCodesForOrder(order).length > 0 && (
+                        <p className="import-informative-warning" role="status">
+                          <b>Avisos informativos:</b>{" "}
+                          {informativePendingCodesForOrder(order).map(label).join(", ")}. Esses avisos não impedem a importação.
+                        </p>
+                      )}
                       <div className="import-corrections">
                         <select
                           aria-label={`Obra da O.S. ${order.numeroOs}`}
@@ -757,9 +766,15 @@ export function ImportarOsPage() {
                           <div className="import-exec" key={index}>
                             {execution.funcionarioOriginal} ·{" "}
                             {execution.inicio.replace("T", " ")} →{" "}
-                            {execution.fim.replace("T", " ")}
+                             {execution.fim.replace("T", " ")}
                           </div>
                         ))}
+                         {order.inconsistenciasExecucao?.map((inconsistency, index) => (
+                           <div className="import-exec import-exec--warning" key={`inconsistency-${index}`}>
+                             <strong>{inconsistency.tipo === "INCOMPLETA" ? "Execução incompleta" : "Execução sem associação comprovada"}</strong>{" "}
+                             {inconsistency.funcionarioOriginal || inconsistency.funcionarioCodigoOriginal || "Funcionário não identificado"} · {inconsistency.inicio?.replace("T", " ") || "Horário não disponível"} · {inconsistency.motivo}
+                           </div>
+                         ))}
                       </section>
                     )}
                     {order.itens.filter((item) => item.tipo === "PRODUTO")
