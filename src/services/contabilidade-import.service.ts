@@ -845,6 +845,20 @@ export async function listContabilidadeItems(importacaoId: string): Promise<unkn
 
 export async function listContabilidadeHistory(): Promise<unknown[]> {
   const result = await pool.query(`
+    SELECT i.id::text AS id, 'IMPORTACAO' AS tipo, i.arquivo_nome, i.criado_em, NULL::timestamptz AS atualizado_em,
+      u.username AS usuario, i.status, CASE WHEN i.periodo_inicio IS NOT NULL THEN jsonb_build_object('inicio', i.periodo_inicio::text, 'fim', i.periodo_fim::text) END AS periodo,
+      count(l.id)::int AS total, count(l.id)::int AS importados,
+      count(l.id) FILTER (WHERE l.classificacao='PENDENTE' OR l.identificacao_frota='PENDENTE')::int AS pendentes,
+      0::int AS desconsiderados,
+      COALESCE(sum(l.valor_total),0)::numeric(18,2)::text AS valor_importado,
+      '0.00'::text AS valor_sem_custo,
+      COALESCE(sum(l.valor_total) FILTER (WHERE l.classificacao<>'PENDENTE' AND l.identificacao_frota<>'PENDENTE'),0)::numeric(18,2)::text AS valor_elegivel,
+      i.status AS status_label, i.hash_arquivo
+    FROM importacoes_contabeis i
+      LEFT JOIN lancamentos_contabeis l ON l.importacao_id=i.id
+      LEFT JOIN usuarios u ON u.id=i.criado_por
+    GROUP BY i.id, u.username
+    UNION ALL
     SELECT p.token AS id, 'PREVIA' AS tipo, p.arquivo_nome, p.criado_em, p.atualizado_em,
       u.username AS usuario, p.status, p.previa->'periodo' AS periodo,
       COALESCE((p.previa->>'total')::int,0) AS total,
@@ -857,7 +871,12 @@ export async function listContabilidadeHistory(): Promise<unknown[]> {
       CASE WHEN COALESCE((p.previa->'progresso'->>'importados')::int,0)=0 AND COALESCE((p.previa->'progresso'->>'pendentes')::int,0)=0 AND COALESCE((p.previa->'progresso'->>'desconsiderados')::int,0)>0 THEN 'ENCERRADA_SEM_CUSTO' ELSE p.status END AS status_label,
       p.hash_arquivo
     FROM previas_contabeis p LEFT JOIN usuarios u ON u.id::text=p.criado_por
-    WHERE p.status IN ('CONFIRMADA','CANCELADA') ORDER BY p.criado_em DESC`);
+    WHERE p.status IN ('CONFIRMADA','CANCELADA')
+      AND NOT EXISTS (
+        SELECT 1 FROM importacoes_contabeis i
+        WHERE i.id::text IN (p.resultado->>'id', p.previa->>'importacao_id')
+      )
+    ORDER BY criado_em DESC`);
   return result.rows;
 }
 
@@ -873,12 +892,25 @@ export async function getContabilidadeHistory(id: string): Promise<Record<string
     const statusLabel = Number(progress?.importados ?? 0) === 0 && Number(progress?.pendentes ?? 0) === 0 && Number(progress?.desconsiderados ?? 0) > 0 ? 'ENCERRADA_SEM_CUSTO' : preview.status;
     return { tipo: 'PREVIA', id: preview.token, arquivo_nome: preview.arquivo_nome, status: preview.status, status_label: statusLabel, criado_em: preview.criado_em, atualizado_em: preview.atualizado_em, usuario: preview.username, periodo: data.periodo, total: data.total, itens: decorated, progresso: data.progresso, valor_sem_custo: valorSemCusto.toFixed(2), decisoes: decorated.filter(item => item.decisao_duplicidade || item.despesa_compartilhada_status === 'DESCONSIDERADA' || item.justificativa_revisao || item.motivo_decisao).map(item => ({ linha_original: item.linha_original, decisao_duplicidade: item.decisao_duplicidade, despesa_compartilhada_status: item.despesa_compartilhada_status, justificativa: item.justificativa_revisao, justificativa_automatica: item.motivo_decisao || null, frota_id: item.frota_id, frota_codigo: item.frota_codigo, obra_id: item.obra_id, obra_codigo: item.obra_codigo, obra_nome: item.obra_nome })), auditoria: audits };
   }
-  const imported = (await pool.query(`SELECT i.id,i.arquivo_nome,i.status,i.criado_em,u.username FROM importacoes_contabeis i LEFT JOIN usuarios u ON u.id=i.criado_por WHERE i.id=$1`, [id])).rows[0];
+  const imported = (await pool.query(`
+    SELECT i.id,i.arquivo_nome,i.status,i.criado_em,i.periodo_inicio::text AS periodo_inicio,i.periodo_fim::text AS periodo_fim,u.username,
+      count(l.id)::int AS total,
+      count(l.id)::int AS importados,
+      count(l.id) FILTER (WHERE l.classificacao='PENDENTE' OR l.identificacao_frota='PENDENTE')::int AS pendentes,
+      COALESCE(sum(l.valor_total),0)::numeric(18,2)::text AS valor_importado,
+      COALESCE(sum(l.valor_total) FILTER (WHERE l.classificacao<>'PENDENTE' AND l.identificacao_frota<>'PENDENTE'),0)::numeric(18,2)::text AS valor_elegivel
+    FROM importacoes_contabeis i
+      LEFT JOIN lancamentos_contabeis l ON l.importacao_id=i.id
+      LEFT JOIN usuarios u ON u.id=i.criado_por
+    WHERE i.id=$1
+    GROUP BY i.id,u.username`, [id])).rows[0];
   if (!imported) throw new ContabilidadeImportError(404, 'Importação contábil histórica não encontrada.');
   const itens = await listContabilidadeItems(id);
   const audits = (await pool.query(`SELECT id,username,role,acao,entidade,entidade_id,dados_anteriores,dados_posteriores,metadata,created_at FROM auditoria WHERE modulo='IMPORTACOES_CONTABEIS' AND entidade_id=$1 ORDER BY created_at ASC`, [id])).rows;
   const decoratedImported = await decorateHistoryItems(itens as Array<Record<string, unknown>>);
-  return { tipo: 'IMPORTACAO', ...imported, status_label: imported.status, itens: decoratedImported, total: itens.length, decisoes: decoratedImported.filter(item => item.decisao_duplicidade || item.despesa_compartilhada_status === 'DESCONSIDERADA' || item.justificativa_revisao || item.motivo_decisao).map(item => ({ linha_original: item.linha_original, decisao_duplicidade: item.decisao_duplicidade, despesa_compartilhada_status: item.despesa_compartilhada_status, justificativa: item.justificativa_revisao, justificativa_automatica: item.motivo_decisao || null, frota_id: item.frota_id, frota_codigo: item.frota_codigo, obra_id: item.obra_id, obra_codigo: item.obra_codigo, obra_nome: item.obra_nome })), auditoria: audits };
+  const importedPeriod = imported.periodo_inicio && imported.periodo_fim ? { inicio: imported.periodo_inicio, fim: imported.periodo_fim } : undefined;
+  const progresso = { importados: imported.importados, prontos: imported.importados - imported.pendentes, pendentes: imported.pendentes, desconsiderados: 0, valor_importado: imported.valor_importado, valor_pronto: imported.valor_elegivel, valor_pendente: (Number(imported.valor_importado) - Number(imported.valor_elegivel)).toFixed(2) };
+  return { tipo: 'IMPORTACAO', ...imported, usuario: imported.username, periodo: importedPeriod, status_label: imported.status, itens: decoratedImported, total: imported.total, desconsiderados: 0, valor_sem_custo: '0.00', valor_importado: imported.valor_importado, valor_elegivel: imported.valor_elegivel, progresso, decisoes: decoratedImported.filter(item => item.decisao_duplicidade || item.despesa_compartilhada_status === 'DESCONSIDERADA' || item.justificativa_revisao || item.motivo_decisao).map(item => ({ linha_original: item.linha_original, decisao_duplicidade: item.decisao_duplicidade, despesa_compartilhada_status: item.despesa_compartilhada_status, justificativa: item.justificativa_revisao, justificativa_automatica: item.motivo_decisao || null, frota_id: item.frota_id, frota_codigo: item.frota_codigo, obra_id: item.obra_id, obra_codigo: item.obra_codigo, obra_nome: item.obra_nome })), auditoria: audits };
 }
 
 async function decorateHistoryItems(items: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
