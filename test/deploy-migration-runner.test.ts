@@ -13,8 +13,8 @@ test('migrations 039-053 resolvem o nome completo do arquivo SQL', () => {
 
 test('planeja aplicacao incremental em ordem e sem reaplicar migrations registradas', () => {
   const applied = [...allowedVersions].filter(([version]) => version <= '045').map(([, file]) => ({ version: file, file_name: file, checksum_sha256: 'a'.repeat(64) }));
-  assert.deepEqual(planMigrationsThrough('053', applied).map(([, file]) => file), [...allowedVersions].filter(([version]) => version > '045').map(([, file]) => file));
-  assert.deepEqual(planMigrationsThrough('053', [...allowedVersions].map(([, file]) => ({ version: file, file_name: file, checksum_sha256: 'a'.repeat(64) }))), []);
+  assert.deepEqual(planMigrationsThrough('054', applied).map(([, file]) => file), [...allowedVersions].filter(([version]) => version > '045').map(([, file]) => file));
+  assert.deepEqual(planMigrationsThrough('054', [...allowedVersions].map(([, file]) => ({ version: file, file_name: file, checksum_sha256: 'a'.repeat(64) }))), []);
 });
 
 test('recusa historico com lacuna antes de uma migration aplicada', () => {

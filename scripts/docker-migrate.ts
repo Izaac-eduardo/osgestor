@@ -8,7 +8,7 @@ const EXPECTED_DATABASE = 'osgestor_docker_test';
 const EXPECTED_HOST = 'postgres';
 const EXPECTED_PORT = 5432;
 const CONFIRMATION = 'APPLY_OSGESTOR_DOCKER_TEST';
-const LATEST_MIGRATION = 53;
+const LATEST_MIGRATION = 54;
 const migrationDirectory = path.resolve(process.cwd(), 'database', 'migrations');
 
 function requireExact(name: string, expected: string): string {

@@ -59,10 +59,10 @@ async function normalizeClonedMigrationHistory(client: import('pg').PoolClient, 
   const columns = (await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='schema_migrations'`)).rows.map(row => row.column_name);
   if (['file_name', 'checksum_sha256', 'applied_by'].every(column => columns.includes(column))) return;
   const applied = (await client.query<{ version: string }>('SELECT version FROM schema_migrations ORDER BY version')).rows.map(row => row.version);
-  const expected = migrations.slice(0, 51).map(migration => migration.name);
-  if (applied.length !== 51 || expected.some(name => !applied.includes(name)) || applied.some(name => !expected.includes(name))) throw new Error('Cannot normalize the cloned legacy migration history: it is not a complete 001â€“051 sequence.');
+  const expected = migrations.slice(0, 53).map(migration => migration.name);
+  if (applied.length !== 53 || expected.some(name => !applied.includes(name)) || applied.some(name => !expected.includes(name))) throw new Error('Cannot normalize the cloned legacy migration history: it is not a complete 001-053 sequence.');
   await client.query('ALTER TABLE schema_migrations ADD COLUMN file_name VARCHAR(255), ADD COLUMN checksum_sha256 CHAR(64), ADD COLUMN applied_by VARCHAR(150)');
-  for (const migration of migrations.slice(0, 51)) await client.query('UPDATE schema_migrations SET file_name=$1,checksum_sha256=$2,applied_by=$3 WHERE version=$1', [migration.name, migration.checksum, 'isolated-test-template']);
+  for (const migration of migrations.slice(0, 53)) await client.query('UPDATE schema_migrations SET file_name=$1,checksum_sha256=$2,applied_by=$3 WHERE version=$1', [migration.name, migration.checksum, 'isolated-test-template']);
   await client.query(`ALTER TABLE schema_migrations ALTER COLUMN file_name SET NOT NULL, ALTER COLUMN checksum_sha256 SET NOT NULL, ALTER COLUMN applied_by SET DEFAULT current_user, ALTER COLUMN applied_by SET NOT NULL`);
   await client.query(`ALTER TABLE schema_migrations ADD CONSTRAINT schema_migrations_checksum_chk CHECK (checksum_sha256 ~ '^[0-9a-f]{64}$')`);
 }
@@ -72,10 +72,10 @@ async function initializeCleanDatabase(connection: { host: string; port: number;
   const client = await isolatedPool.connect();
   try {
     if ((await client.query<{ database: string }>('SELECT current_database() AS database')).rows[0]?.database !== name) throw new Error('Clean test database identity check failed.');
-    const migrations = await loadMigrations(53);
+    const migrations = await loadMigrations(54);
     await ensureControlTable(client);
     const result = await applyMigrations(client, migrations);
-    if (result.applied.length !== 53 || result.skipped.length !== 0) throw new Error(`Expected a clean installation of 53 migrations; applied ${result.applied.length} and skipped ${result.skipped.length}.`);
+    if (result.applied.length !== 54 || result.skipped.length !== 0) throw new Error(`Expected a clean installation of 54 migrations; applied ${result.applied.length} and skipped ${result.skipped.length}.`);
   } finally { client.release(); await isolatedPool.end(); }
 }
 
@@ -96,7 +96,7 @@ async function main(): Promise<void> {
     const source = new Pool({ ...connection, database: approvedSourceDatabase });
     try {
       const migrationStatus = await source.query<{ count: number; last: string | null }>(`SELECT count(*)::int AS count,max(version) AS last FROM schema_migrations WHERE version ~ '^\\d{3}_.+\\.sql$'`);
-      if (migrationStatus.rows[0]?.count !== 51 || migrationStatus.rows[0]?.last !== '051_historico_lotacao.sql') throw new Error(`${approvedSourceDatabase} is not confirmed at migration 051.`);
+      if (migrationStatus.rows[0]?.count !== 53 || migrationStatus.rows[0]?.last !== '053_execucoes_os_incompletas.sql') throw new Error(`${approvedSourceDatabase} is not confirmed at migration 053.`);
     } finally { await source.end(); }
     const collision = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [database]);
     if (collision.rowCount) throw new Error('Generated disposable database name unexpectedly already exists.');
@@ -107,11 +107,11 @@ async function main(): Promise<void> {
     try {
       const target = await testClient.query<{ db: string }>('SELECT current_database() AS db');
       if (target.rows[0]?.db !== database) throw new Error('Connected database differs from the generated disposable target.');
-      const migrations = await loadMigrations(53);
+      const migrations = await loadMigrations(54);
       await normalizeClonedMigrationHistory(testClient, migrations);
       await ensureControlTable(testClient);
       const result = await applyMigrations(testClient, migrations);
-      if (result.applied.length + result.skipped.length !== 53) throw new Error(`Expected 53 migrations in the isolated database; found ${result.applied.length + result.skipped.length}.`);
+      if (result.applied.length + result.skipped.length !== 54) throw new Error(`Expected 54 migrations in the isolated database; found ${result.applied.length + result.skipped.length}.`);
     } finally { testClient.release(); }
     console.log(`Backend test database: ${database} (isolated template copy; source ${approvedSourceDatabase} unchanged; migrations 001â€“053)`);
     const files = await listTestFiles();

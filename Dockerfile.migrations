@@ -8,6 +8,9 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY scripts/deploy-migration.ts ./scripts/deploy-migration.ts
+COPY scripts/aliases-lotacao-autorizados.ts ./scripts/aliases-lotacao-autorizados.ts
+COPY scripts/provisionar-aliases-lotacao.ts ./scripts/provisionar-aliases-lotacao.ts
+COPY src ./src
 COPY database/migrations/001_create_oficina_schema.sql ./database/migrations/001_create_oficina_schema.sql
 COPY database/migrations/002_create_servicos_os_execucoes.sql ./database/migrations/002_create_servicos_os_execucoes.sql
 COPY database/migrations/003_create_frotas.sql ./database/migrations/003_create_frotas.sql
@@ -61,6 +64,7 @@ COPY database/migrations/050_contabilidade_evidencia_obra.sql ./database/migrati
 COPY database/migrations/051_historico_lotacao.sql ./database/migrations/051_historico_lotacao.sql
 COPY database/migrations/052_contabilidade_identidade_ocorrencia.sql ./database/migrations/052_contabilidade_identidade_ocorrencia.sql
 COPY database/migrations/053_execucoes_os_incompletas.sql ./database/migrations/053_execucoes_os_incompletas.sql
+COPY database/migrations/054_aliases_lotacao.sql ./database/migrations/054_aliases_lotacao.sql
 
 USER node
 

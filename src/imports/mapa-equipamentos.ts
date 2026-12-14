@@ -2,117 +2,73 @@ import * as XLSX from 'xlsx';
 import { normalizeSearchText } from '../utils/text.js';
 
 export type MapOccurrence = {
-  chave: string;
-  aba: string;
-  linha: number;
-  coluna: string;
-  grupo_id: string;
-  grupo_tipo: 'OBRA' | 'EQUIPE' | 'TABULAR' | 'INDEFINIDO';
-  contexto_original: string;
-  frota_original: string;
-  obra_original: string;
-  dados_originais: Record<string, unknown>;
+  chave: string; aba: string; linha: number; coluna: string; grupo_id: string;
+  grupo_tipo: 'OBRA' | 'EQUIPE' | 'TABULAR' | 'INDEFINIDO'; contexto_original: string;
+  frota_original: string; obra_original: string; dados_originais: Record<string, unknown>;
 };
-
 export type MapaRow = MapOccurrence & {
-  frota_id?: string;
-  obra_id?: string;
-  data_efetiva?: string;
-  ignorada?: boolean;
-  ocorrencias?: MapOccurrence[];
-  grupo_duplicidade_id?: string;
-  conflito_duplicidade?: boolean;
+  frota_id?: string; obra_id?: string; data_efetiva?: string; ignorada?: boolean;
+  ocorrencias?: MapOccurrence[]; grupo_duplicidade_id?: string; conflito_duplicidade?: boolean;
   frota_correspondencia?: 'EXATA' | 'ALIAS' | 'MANUAL';
+  obra_correspondencia?: 'EXATA' | 'ALIAS' | 'MANUAL';
 };
 
 const normalize = (value: unknown) => normalizeSearchText(String(value ?? '')).replace(/[^A-Z0-9]+/g, ' ').trim();
 const fleetHeaders = new Set(['FROTA', 'CODIGO FROTA', 'CODIGO DA FROTA', 'EQUIPAMENTO', 'CODIGO EQUIPAMENTO', 'CODIGO DO EQUIPAMENTO']);
 const workHeaders = new Set(['OBRA', 'CODIGO OBRA', 'CODIGO DA OBRA']);
 const equipmentCode = /^[A-Z]{1,4}\d{1,3}[A-Z]?$/i;
+const MAX_FILE_BYTES = 20 * 1024 * 1024, MAX_SHEETS = 100, MAX_DECLARED_CELLS = 5_000_000, MAX_POPULATED_CELLS = 500_000, MAX_OCCURRENCES = 100_000;
+type SparseRow = { row: number; cells: Map<number, unknown> };
 
-function sheetStart(sheet: XLSX.WorkSheet) { return sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']).s : { r: 0, c: 0 }; }
+function cellValue(cell: XLSX.CellObject): unknown { return cell.w ?? cell.v ?? null; }
 
-function sourceSnapshot(row: unknown[], startColumn: number) {
-  return Object.fromEntries(row.map((value, index) => [`${XLSX.utils.encode_col(startColumn + index)}:${String(value ?? '')}`, value ?? null]));
+/** Reads only populated cells. Never allocates an array for every coordinate in !ref. */
+function sparseRows(sheetName: string, sheet: XLSX.WorkSheet): SparseRow[] {
+  const ref = sheet['!ref']; if (!ref) return [];
+  const range = XLSX.utils.decode_range(ref), declaredRows = range.e.r - range.s.r + 1, declaredColumns = range.e.c - range.s.c + 1;
+  if (declaredRows <= 0 || declaredColumns <= 0) throw new Error(`Intervalo inválido na aba ${sheetName}: ${ref}.`);
+  const byRow = new Map<number, Map<number, unknown>>(); let populated = 0;
+  for (const key of Object.keys(sheet)) {
+    if (key.startsWith('!')) continue;
+    const address = XLSX.utils.decode_cell(key); if (address.r < range.s.r || address.r > range.e.r || address.c < range.s.c || address.c > range.e.c) continue;
+    const value = cellValue(sheet[key] as XLSX.CellObject); if (value == null || String(value).trim() === '') continue;
+    if (++populated > MAX_POPULATED_CELLS) throw new Error(`Aba ${sheetName} possui células preenchidas demais para análise segura (limite ${MAX_POPULATED_CELLS}).`);
+    let row = byRow.get(address.r); if (!row) { row = new Map(); byRow.set(address.r, row); } row.set(address.c, value);
+  }
+  return [...byRow.entries()].sort(([a], [b]) => a - b).map(([row, cells]) => ({ row, cells }));
 }
 
-function explicitWorkContext(sheetName: string, rows: unknown[][]): string | null {
-  const sheetTitle = sheetName.match(/(?:equipamentos\s+)?obra\s+(.+)/i)?.[1]?.trim();
-  if (sheetTitle) return sheetTitle.replace(/\s+equipe\s+.+$/i, '').trim();
-  for (const row of rows.slice(0, 8)) {
-    for (const value of row) {
-      const text = String(value ?? '').trim();
-      const title = text.match(/^obra\s+(.+)/i)?.[1]?.trim();
-      if (title) return title.replace(/\s+equipe\s+.+$/i, '').trim();
-    }
-  }
+function sourceSnapshot(cells: Map<number, unknown>) { return Object.fromEntries([...cells.entries()].map(([column, value]) => [`${XLSX.utils.encode_col(column)}:${String(value ?? '')}`, value ?? null])); }
+
+function explicitWorkContext(sheetName: string, rows: SparseRow[]): string | null {
+  const sheetTitle = sheetName.match(/(?:equipamentos\s+)?obra\s+(.+)/i)?.[1]?.trim(); if (sheetTitle) return sheetTitle.replace(/\s+equipe\s+.+$/i, '').trim();
+  for (const row of rows.slice(0, 8)) for (const value of row.cells.values()) { const title = String(value ?? '').trim().match(/^obra\s+(.+)/i)?.[1]?.trim(); if (title) return title.replace(/\s+equipe\s+.+$/i, '').trim(); }
   return null;
 }
 
-function parseTabularSheet(name: string, rows: unknown[][], sheet: XLSX.WorkSheet): MapOccurrence[] | null {
-  const headerIndex = rows.findIndex(row => row.some(value => fleetHeaders.has(normalize(value))) && row.some(value => workHeaders.has(normalize(value))));
-  if (headerIndex < 0) return null;
-  const header = rows[headerIndex]!;
-  const fleetColumns = header.flatMap((value, index) => fleetHeaders.has(normalize(value)) ? [index] : []);
-  const workColumns = header.flatMap((value, index) => workHeaders.has(normalize(value)) ? [index] : []);
+function parseTabularSheet(name: string, rows: SparseRow[]): MapOccurrence[] | null {
+  const header = rows.find(item => [...item.cells.values()].some(value => fleetHeaders.has(normalize(value))) && [...item.cells.values()].some(value => workHeaders.has(normalize(value)))); if (!header) return null;
+  const fleetColumns = [...header.cells.entries()].filter(([, value]) => fleetHeaders.has(normalize(value))).map(([index]) => index), workColumns = [...header.cells.entries()].filter(([, value]) => workHeaders.has(normalize(value))).map(([index]) => index);
   if (fleetColumns.length !== 1 || workColumns.length !== 1) throw new Error(`Cabeçalhos ambíguos na aba ${name}. Informe uma única coluna de frota e uma de obra.`);
-  const range = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : { s: { r: 0, c: 0 } };
-  const output: MapOccurrence[] = [];
-  for (let rowIndex = headerIndex + 1; rowIndex < rows.length; rowIndex++) {
-    const row = rows[rowIndex]!;
-    if (row.every(value => value == null || String(value).trim() === '')) continue;
-    const code = String(row[fleetColumns[0]!] ?? '').trim();
-    if (!code) continue;
-    const sourceRow = sheetStart(sheet).r + rowIndex + 1;
-    output.push({
-      chave: `${name}:${sourceRow}:${XLSX.utils.encode_col(range.s.c + fleetColumns[0]!)}`,
-      aba: name, linha: sourceRow, coluna: XLSX.utils.encode_col(range.s.c + fleetColumns[0]!),
-      grupo_id: normalize(name), grupo_tipo: 'TABULAR', contexto_original: name,
-      frota_original: code, obra_original: String(row[workColumns[0]!] ?? '').trim(),
-      dados_originais: sourceSnapshot(row, range.s.c),
-    });
-  }
-  return output;
+  const output: MapOccurrence[] = [], headerIndex = rows.indexOf(header);
+  for (let i = headerIndex + 1; i < rows.length; i++) { const row = rows[i]!, code = String(row.cells.get(fleetColumns[0]!) ?? '').trim(); if (!code) continue; const sourceRow = row.row + 1;
+    output.push({ chave: `${name}:${sourceRow}:${XLSX.utils.encode_col(fleetColumns[0]!)}`, aba: name, linha: sourceRow, coluna: XLSX.utils.encode_col(fleetColumns[0]!), grupo_id: normalize(name), grupo_tipo: 'TABULAR', contexto_original: name, frota_original: code, obra_original: String(row.cells.get(workColumns[0]!) ?? '').trim(), dados_originais: sourceSnapshot(row.cells) });
+  } return output;
 }
 
-function parseVisualSheet(name: string, rows: unknown[][], sheet: XLSX.WorkSheet): MapOccurrence[] {
-  const work = explicitWorkContext(name, rows);
-  const team = /^equipe\b/i.test(name.trim()) || /\bequipe\s+[^-]+$/i.test(String(rows[0]?.[0] ?? ''));
-  if (!work && !team) return [];
-  const groupType: MapOccurrence['grupo_tipo'] = work ? 'OBRA' : team ? 'EQUIPE' : 'INDEFINIDO';
-  const context = work ? `Obra: ${work}` : team ? `Equipe: ${name}` : name;
-  const range = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : { s: { r: 0, c: 0 } };
-  const output: MapOccurrence[] = [];
-  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
-    const row = rows[rowIndex]!;
-    for (let columnIndex = 0; columnIndex < row.length; columnIndex++) {
-      const value = String(row[columnIndex] ?? '').trim();
-      if (!equipmentCode.test(value)) continue;
-      const absoluteRow = range.s.r + rowIndex + 1;
-      const columnNumber = range.s.c + columnIndex;
-      output.push({
-        chave: `${name}:${absoluteRow}:${XLSX.utils.encode_col(columnNumber)}`,
-        aba: name, linha: absoluteRow, coluna: XLSX.utils.encode_col(columnNumber),
-        grupo_id: normalize(`${name} ${work ?? 'EQUIPE'}`) || normalize(name),
-        grupo_tipo: groupType, contexto_original: context,
-        frota_original: value, obra_original: work ?? '',
-        dados_originais: sourceSnapshot(row, range.s.c),
-      });
-    }
-  }
-  return output;
+function parseVisualSheet(name: string, rows: SparseRow[]): MapOccurrence[] {
+  const work = explicitWorkContext(name, rows), team = /^equipe\b/i.test(name.trim()) || /\bequipe\s+[^-]+$/i.test(String(rows[0]?.cells.values().next().value ?? '')); if (!work && !team) return [];
+  const groupType: MapOccurrence['grupo_tipo'] = work ? 'OBRA' : team ? 'EQUIPE' : 'INDEFINIDO', context = work ? `Obra: ${work}` : team ? `Equipe: ${name}` : name, output: MapOccurrence[] = [];
+  for (const row of rows) for (const [columnNumber, raw] of row.cells) { const value = String(raw ?? '').trim(); if (!equipmentCode.test(value)) continue; const absoluteRow = row.row + 1;
+    output.push({ chave: `${name}:${absoluteRow}:${XLSX.utils.encode_col(columnNumber)}`, aba: name, linha: absoluteRow, coluna: XLSX.utils.encode_col(columnNumber), grupo_id: normalize(`${name} ${work ?? 'EQUIPE'}`) || normalize(name), grupo_tipo: groupType, contexto_original: context, frota_original: value, obra_original: work ?? '', dados_originais: sourceSnapshot(row.cells) });
+  } return output;
 }
 
-/** Reads the legacy two-column table and the company visual map without inventing work assignments. */
+/** Supports tabular and visual maps while keeping source coordinates and avoiding dense ranges. */
 export function parseMapaEquipamentos(buffer: Buffer): MapaRow[] {
-  const book = XLSX.read(buffer, { type: 'buffer', raw: false });
-  const result: MapOccurrence[] = [];
-  for (const name of book.SheetNames) {
-    const sheet = book.Sheets[name]!;
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null, raw: false });
-    const tabular = parseTabularSheet(name, rows, sheet);
-    result.push(...(tabular ?? parseVisualSheet(name, rows, sheet)));
-  }
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('Arquivo vazio ou inválido. Envie uma planilha XLS ou XLSX.'); if (buffer.length > MAX_FILE_BYTES) throw new Error(`Arquivo excede o limite seguro de ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
+  const book = XLSX.read(buffer, { type: 'buffer', raw: false }); if (book.SheetNames.length > MAX_SHEETS) throw new Error(`A planilha possui abas demais (limite ${MAX_SHEETS}).`); const result: MapOccurrence[] = [];
+  for (const name of book.SheetNames) { if (normalize(name) === 'OBRA E QUEM ESTA') continue; const rows = sparseRows(name, book.Sheets[name]!); result.push(...(parseTabularSheet(name, rows) ?? parseVisualSheet(name, rows))); if (result.length > MAX_OCCURRENCES) throw new Error(`A planilha possui mais de ${MAX_OCCURRENCES} equipamentos candidatos; divida o arquivo em partes.`); }
   if (!result.length) throw new Error('Mapa incompatível: informe cabeçalhos de Frota/Obra ou códigos de equipamentos no formato PREFIXO+NÚMERO.');
-  return result;
+  if (!result.length) throw new Error('Mapa incompatÃ­vel: informe cabeÃ§alhos de Frota/Obra ou cÃ³digos de equipamentos no formato PREFIXO+NÃšMERO.'); return result;
 }

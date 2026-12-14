@@ -1,0 +1,1 @@
+.lotacao-page{display:flex;flex-direction:column}.lotacao-page>section:first-of-type{order:5}.lotacao-import-section{order:1}.lotacao-preview-section{order:2}.lotacao-manual-section{order:3}.lotacao-history-section{order:4}.lotacao-query-section{order:5}.lotacao-pagination{display:flex;align-items:center;justify-content:flex-end;gap:.75rem;margin-top:.75rem}

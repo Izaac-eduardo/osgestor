@@ -5,8 +5,9 @@ import { recordAudit } from './audit.service.js';
 import type { AuthenticatedRequestUser } from '../types/auth.js';
 import { validObraDate } from './obra-resolver.service.js';
 import { normalizeExternalFleetIdentifier } from './frota-identificadores.service.js';
-import { resolveExternalObraIdentifier, VEGA_OBRA_ORIGIN, type ExternalObraIdentifier } from './obra-identificadores.service.js';
-import { parseMapaEquipamentos, type MapaRow } from '../imports/mapa-equipamentos.js';
+import { normalizeExternalObraIdentifier, resolveExternalObraIdentifier, VEGA_OBRA_ORIGIN, type ExternalObraIdentifier } from './obra-identificadores.service.js';
+import type { MapaRow } from '../imports/mapa-equipamentos.js';
+import { parseMapaIsolado } from '../imports/mapa-isolado.js';
 
 export class LotacaoError extends Error { constructor(public statusCode:400|403|404|409,message:string,public code='LOTACAO_ERROR'){super(message);} }
 type Db=Pick<typeof pool,'query'>;
@@ -25,6 +26,7 @@ async function plan(db:Db,id:string,name:string,date:string,status:string,raw:Ma
  const works=(await db.query<{id:string;codigo:string;nome:string}>("SELECT id,codigo,nome FROM obras WHERE status='ATIVA' ORDER BY id")).rows;
  const aliases=(await db.query<{frota_id:string;identificador_normalizado:string}>("SELECT frota_id,identificador_normalizado FROM frota_identificadores_externos WHERE origem=$1",[VEGA_OBRA_ORIGIN])).rows;
  const workAliases=(await db.query<ExternalObraIdentifier>("SELECT obra_id,origem,identificador,identificador_normalizado FROM obra_identificadores_externos WHERE origem=$1",[VEGA_OBRA_ORIGIN])).rows;
+ const lotacaoAliases=(await db.query<{obra_id:string;nome_normalizado:string}>('SELECT a.obra_id,a.nome_normalizado FROM lotacao_obra_aliases a JOIN obras o ON o.id=a.obra_id WHERE a.ativo AND o.status=\'ATIVA\'')).rows;
  const evaluated:PlanRow[]=[];
  for(const row of raw){
   const code=normalizeExternalFleetIdentifier(row.frota_original);
@@ -33,10 +35,18 @@ async function plan(db:Db,id:string,name:string,date:string,status:string,raw:Ma
   const exactId=exact.length===1?exact[0]?.id:undefined;
   const aliasId=exact.length===0&&aliasIds.length===1&&fleets.some(f=>f.id===aliasIds[0])?aliasIds[0]:undefined;
   const fleetId=row.frota_id??exactId??aliasId;
-  const workId=row.obra_id??await resolveExternalObraIdentifier(row.obra_original,works,workAliases);
+  const workKey=normalizeExternalObraIdentifier(row.obra_original);
+  const directWorks=works.filter(w=>[w.codigo,w.nome].some(v=>normalizeExternalObraIdentifier(v)===workKey));
+  const exactWork=workKey&&directWorks.length===1?directWorks[0]?.id:undefined;
+  const lotacaoMatches=lotacaoAliases.filter(a=>a.nome_normalizado===workKey);
+  const aliasWork=directWorks.length===0&&lotacaoMatches.length===1?lotacaoMatches[0]?.obra_id:undefined;
+  const existingWork=directWorks.length===0&&!aliasWork?await resolveExternalObraIdentifier(row.obra_original,works,workAliases):undefined;
+  const manualWork=row.obra_correspondencia==='MANUAL'||(!row.obra_correspondencia&&row.obra_id)?row.obra_id:undefined;
+  const workId=manualWork??exactWork??aliasWork??existingWork;
   const effective=lotacaoDate(row.data_efetiva??date);
   const item:PlanRow={...row,frota_id:fleetId,obra_id:workId,acao:'NOVA',efetiva:effective,motivo:undefined,conflito_duplicidade:false,
    frota_correspondencia:row.frota_correspondencia??(row.frota_id?'MANUAL':exactId?'EXATA':aliasId?'ALIAS':undefined),
+   obra_correspondencia:manualWork?'MANUAL':exactWork?'EXATA':aliasWork||existingWork?'ALIAS':undefined,
    ocorrencias:row.ocorrencias?.length?row.ocorrencias:[{chave:row.chave,aba:row.aba,linha:row.linha,coluna:row.coluna,grupo_id:row.grupo_id,grupo_tipo:row.grupo_tipo,contexto_original:row.contexto_original,frota_original:row.frota_original,obra_original:row.obra_original,dados_originais:row.dados_originais}]};
   if(row.ignorada)item.acao='IGNORADA';
   else if(!fleetId||!fleets.some(f=>f.id===fleetId))item.acao='FROTA_DESCONHECIDA';
@@ -99,7 +109,7 @@ async function plan(db:Db,id:string,name:string,date:string,status:string,raw:Ma
 
 async function stored(c:Db,id:string,lock=false){if(!uuid(id))throw new LotacaoError(400,'Identificador de importação inválido.');const row=(await c.query('SELECT *,to_char(data_referencia,\'YYYY-MM-DD\') referencia FROM importacoes_lotacao WHERE id=$1'+(lock?' FOR UPDATE':''),[id])).rows[0];if(!row)throw new LotacaoError(404,'Importação de lotação não encontrada.');return row;}
 export async function analisarMapa(buffer:Buffer,name:string,dateInput:unknown,actor?:AuthenticatedRequestUser):Promise<MapaPreview>{
- permission(actor);const date=lotacaoDate(dateInput);let rows:MapaRow[];try{rows=parseMapaEquipamentos(buffer);}catch(e){throw new LotacaoError(400,(e as Error).message);}
+ permission(actor);const date=lotacaoDate(dateInput);let rows:MapaRow[];try{rows=await parseMapaIsolado(buffer);}catch(e){throw new LotacaoError(400,(e as Error).message);}
  return transaction(async c=>{
   await c.query("SELECT pg_advisory_xact_lock(hashtext('osgestor-lotacao'))");
   const existing=(await c.query('SELECT id,previa FROM importacoes_lotacao WHERE hash_arquivo=$1 AND data_referencia=$2',[hash(buffer),date])).rows[0];if(existing)return existing.previa;
@@ -127,6 +137,7 @@ export async function revisarMapa(id:string,changes:unknown,actor?:Authenticated
     if(!uuid(change[field]))throw new LotacaoError(400,'Identificação inválida.');
     item[field]=change[field];
     if(field==='frota_id')item.frota_correspondencia='MANUAL';
+    if(field==='obra_id')item.obra_correspondencia='MANUAL';
    }
    if(change.data_efetiva!==undefined){if(change.data_efetiva===null)delete item.data_efetiva;else item.data_efetiva=lotacaoDate(change.data_efetiva);}
    if(change.ignorada!==undefined){if(typeof change.ignorada!=='boolean')throw new LotacaoError(400,'Decisão de ignorar inválida.');item.ignorada=change.ignorada;}

@@ -58,7 +58,7 @@ services:
       - scripts/deploy-migration.ts
       - --apply
       - --database=${POSTGRES_DB:?Defina POSTGRES_DB em .env.prod}
-      - --version=053
+      - --version=054
       - --confirm-target=${POSTGRES_DB:?Defina POSTGRES_DB em .env.prod}
     networks:
       - backend_db
@@ -83,6 +83,7 @@ services:
       CORS_ORIGINS: ${PUBLIC_ORIGIN:?Defina PUBLIC_ORIGIN em .env.prod}
       AUTH_COOKIE_SECURE: "true"
       AUTH_COOKIE_NAME: osgestor_session
+      NODE_OPTIONS: "--max-old-space-size=768"
     expose:
       - "3000"
     networks:
@@ -100,7 +101,7 @@ services:
       retries: 6
       start_period: 15s
     restart: unless-stopped
-    mem_limit: 384m
+    mem_limit: 1024m
     cpus: 0.75
 
   frontend:
