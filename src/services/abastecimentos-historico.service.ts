@@ -65,6 +65,7 @@ function buildWhere(filters: HistoricoFilters, values: string[]): string {
       OR f.codigo ILIKE ${parameter} OR f.placa ILIKE ${parameter} OR t.nome ILIKE ${parameter}
       OR d.codigo ILIKE ${parameter} OR d.nome ILIKE ${parameter}
       OR EXISTS (SELECT 1 FROM abastecimento_terceiro_identificacoes ti_search WHERE ti_search.terceiro_id = a.terceiro_id AND ti_search.status = 'ATIVO' AND ti_search.identificacao ILIKE ${parameter})
+      OR EXISTS (SELECT 1 FROM abastecimento_frotas_terceiras ft_search WHERE ft_search.terceiro_id = a.terceiro_id AND ft_search.status = 'ATIVO' AND ft_search.identificacao ILIKE ${parameter})
     )`);
   }
   return conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';

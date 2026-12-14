@@ -38,7 +38,7 @@ function resolveThirdParty(row: PoliFrotaAbastecimentoNormalizado, context: Impo
   const values = [row.placaOriginal, row.frotaOriginal]
     .map(value => normalizeTerceiroIdentificacao(value))
     .filter((value): value is string => Boolean(value));
-  const matches = (context.terceiroIdentificacoes ?? []).filter(item => values.includes(normalizeTerceiroIdentificacao(item.identificacao_normalizada) ?? ''));
+  const matches = (context.terceiroIdentificacoes ?? []).filter(item => item.status === 'ATIVO' && values.includes(normalizeTerceiroIdentificacao(item.identificacao_normalizada) ?? ''));
   const ids = [...new Set(matches.map(item => item.terceiro_id))];
   if (ids.length === 1) return { tipo: 'TERCEIRO', id: ids[0]! };
   if (ids.length > 1) return { tipo: null, id: null, reason: 'CONFLITO_TERCEIRO_IDENTIFICACAO' };
@@ -51,10 +51,13 @@ export function buildPreviewItem(row: PoliFrotaAbastecimentoNormalizado, context
   let tipo: DestinatarioTipo | null = null; let frotaId: string | null = null; let terceiroId: string | null = null; let especialId: string | null = null;
   const isPirulito = [row.placaNormalizada, row.frotaNormalizada].some(value => value === 'PIRULITO');
   const third = resolveThirdParty(row, context);
+  const own = resolveFleet(row, context);
   if (isPirulito && context.especialId) { tipo = 'ESPECIAL'; especialId = context.especialId; }
+  else if (third.reason === 'CONFLITO_TERCEIRO_IDENTIFICACAO') { motivos.push(third.reason); }
+  else if (third.tipo === 'TERCEIRO' && (own.tipo === 'FROTA' || own.reason === 'CONFLITO_FROTA_PLACA' || own.reason === 'FROTA_AMBIGUA')) { motivos.push('CONFLITO_FROTA_TERCEIRO'); }
   else if (third.tipo === 'TERCEIRO') { tipo = 'TERCEIRO'; terceiroId = third.id; }
   else {
-    const fleet = resolveFleet(row, context);
+    const fleet = own;
     if (fleet.tipo === 'FROTA' || fleet.reason === 'CONFLITO_FROTA_PLACA' || fleet.reason === 'FROTA_AMBIGUA') {
       tipo = fleet.tipo; frotaId = fleet.id; if (fleet.reason) motivos.push(fleet.reason);
     } else { tipo = third.tipo; terceiroId = third.id; if (third.reason) motivos.push(third.reason); }
@@ -77,7 +80,7 @@ export function buildPreviewItem(row: PoliFrotaAbastecimentoNormalizado, context
 async function importContext(): Promise<ImportacaoContext> {
   const [frotas, thirdPartyIdentifications, produtos, especial, imported, substitutions] = await Promise.all([
     pool.query<{ id: string; codigo: string; placa: string | null; status: string }>("SELECT id,codigo,placa,status FROM frotas WHERE status='ATIVO'"),
-    pool.query<{ terceiro_id: string; identificacao_normalizada: string; status: string }>("SELECT terceiro_id,identificacao_normalizada,status FROM abastecimento_terceiro_identificacoes WHERE status='ATIVO'"),
+    pool.query<{ terceiro_id: string; identificacao_normalizada: string; status: string }>("SELECT i.terceiro_id,i.identificacao_normalizada,i.status FROM abastecimento_terceiro_identificacoes i JOIN abastecimento_terceiros t ON t.id=i.terceiro_id AND t.status='ATIVO' WHERE i.status='ATIVO' UNION ALL SELECT f.terceiro_id,f.identificacao_normalizada,f.status FROM abastecimento_frotas_terceiras f JOIN abastecimento_terceiros t ON t.id=f.terceiro_id AND t.status='ATIVO' WHERE f.status='ATIVO'"),
     pool.query<{ id: string; codigo: string }>("SELECT id,codigo FROM abastecimento_produtos WHERE status='ATIVO'"),
     pool.query<{ id: string }>("SELECT id FROM abastecimento_destinacoes_especiais WHERE status='ATIVO' AND codigo='PIRULITO'"),
     pool.query<{ identificador_externo: string }>("SELECT identificador_externo FROM abastecimentos WHERE origem_sistema='POLIFROTA'"),
@@ -259,6 +262,49 @@ export async function resolveItem(importId: string, itemId: string, body: unknow
 }
 
 export async function resolveBatch(importId: string, body: unknown, actor?: AuthenticatedRequestUser | null) { if (!isRecord(body) || !Array.isArray(body.item_ids) || !body.item_ids.length) throw new AbastecimentoImportError(400, 'Selecione ao menos um item.'); const results: PreviewItem[] = []; for (const itemId of body.item_ids) results.push(await resolveItem(importId, uuid(itemId, 'item_id'), body, actor)); return results; }
+
+/** Reconsidera apenas destinatários ainda pendentes, sem tocar obras ou itens terminais. */
+export async function reavaliarDestinatarios(importId: string, actor?: AuthenticatedRequestUser | null) {
+  const id = uuid(importId, 'importacao_id');
+  const context = await importContext();
+  const client = await pool.connect();
+  let atualizados = 0;
+  try {
+    await client.query('BEGIN');
+    const header = (await client.query("SELECT id,arquivo_nome,arquivo_sha256,origem_sistema,status FROM abastecimento_importacoes WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (!header) throw new AbastecimentoImportError(404, 'Importação não encontrada.');
+    if (!['PREVIA','ERRO'].includes(header.status)) throw new AbastecimentoImportError(409, 'Somente prévias em andamento podem ser reavaliadas.');
+    const rows = await client.query(`SELECT i.id,i.status_preview,i.pendencias,i.payload_normalizado,i.substituicao_abastecimento_id,i.substituicao_origem_sistema,i.substituicao_identificador_principal
+      FROM abastecimento_importacao_itens i WHERE i.importacao_id=$1
+      AND i.status_preview IN ('PENDENTE_OBRA','PENDENTE_DESTINATARIO')
+      AND i.substituicao_abastecimento_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM abastecimentos a WHERE a.origem_sistema='POLIFROTA' AND a.identificador_externo=i.identificador_externo)
+      AND NOT EXISTS (SELECT 1 FROM abastecimento_substituicoes s WHERE s.origem_sistema='POLIFROTA' AND s.identificador_externo=i.identificador_externo)
+      AND NOT EXISTS (SELECT 1 FROM auditoria a WHERE a.entidade='abastecimento_importacao_itens' AND a.entidade_id=i.id::text AND a.metadata->>'operacao'='RESOLUCAO_PENDENCIA'
+        AND (a.dados_anteriores->'tipo_destinatario' IS DISTINCT FROM a.dados_posteriores->'tipo_destinatario' OR a.dados_anteriores->'frota_id' IS DISTINCT FROM a.dados_posteriores->'frota_id' OR a.dados_anteriores->'terceiro_id' IS DISTINCT FROM a.dados_posteriores->'terceiro_id' OR a.dados_anteriores->'destinacao_especial_id' IS DISTINCT FROM a.dados_posteriores->'destinacao_especial_id')) FOR UPDATE OF i`, [id]);
+    for (const row of rows.rows) {
+      const item = itemFromDb(row);
+      if (!item.pendencias.destinatario || item.tipo_destinatario || item.frota_id || item.terceiro_id || item.destinacao_especial_id) continue;
+      const source = { placaOriginal: item.placa_original, frotaOriginal: item.frota_original, placaNormalizada: item.placa_original ? normalizePlate(item.placa_original) : null, frotaNormalizada: item.frota_original ? normalizeFleetCode(item.frota_original) : null } as PoliFrotaAbastecimentoNormalizado;
+      const third = resolveThirdParty(source, context), own = resolveFleet(source, context);
+      let tipo: DestinatarioTipo | null = null, frota: string | null = null, terceiro: string | null = null, especial: string | null = null, reason: string | undefined;
+      if ([source.placaNormalizada,source.frotaNormalizada].includes('PIRULITO') && context.especialId) { tipo='ESPECIAL'; especial=context.especialId; }
+      else if (third.reason === 'CONFLITO_TERCEIRO_IDENTIFICACAO') reason=third.reason;
+      else if (third.tipo === 'TERCEIRO' && (own.tipo === 'FROTA' || own.reason === 'FROTA_AMBIGUA' || own.reason === 'CONFLITO_FROTA_PLACA')) reason='CONFLITO_FROTA_TERCEIRO';
+      else if (third.tipo === 'TERCEIRO') { tipo='TERCEIRO'; terceiro=third.id; }
+      else if (own.tipo === 'FROTA') { tipo='FROTA'; frota=own.id; }
+      else reason=own.reason === 'FROTA_AMBIGUA' || own.reason === 'CONFLITO_FROTA_PLACA' ? own.reason : third.reason;
+      const motivos = item.pendencias.motivos.filter(m => !['CONFLITO_TERCEIRO_IDENTIFICACAO','CONFLITO_FROTA_TERCEIRO','FROTA_AMBIGUA','CONFLITO_FROTA_PLACA','DESTINATARIO_NAO_ENCONTRADO','IDENTIFICACAO_AUSENTE'].includes(m));
+      if (reason) motivos.push(reason);
+      const next = recompute({...item,tipo_destinatario:tipo,frota_id:frota,terceiro_id:terceiro,destinacao_especial_id:especial,pendencias:{...item.pendencias,motivos}});
+      if (JSON.stringify(resolutionOf(item)) === JSON.stringify(resolutionOf(next)) && JSON.stringify(item.pendencias) === JSON.stringify(next.pendencias)) continue;
+      await client.query('UPDATE abastecimento_importacao_itens SET payload_normalizado=$1,status_preview=$2,pendencias=$3 WHERE id=$4', [JSON.stringify(rowFromItem(next)), next.status_preview, JSON.stringify(next.pendencias), item.id]);
+      await recordAudit({actor,acao:'EDITAR',modulo:'IMPORTACOES_POLIFROTA',entidade:'abastecimento_importacao_itens',entidadeId:item.id,dadosAnteriores:itemAuditSnapshot(item),dadosPosteriores:itemAuditSnapshot(next),metadata:{...importAuditMetadata(header,next),operacao:'REAVALIACAO_DESTINATARIO',resultado:'SUCESSO'}},client);
+      atualizados++;
+    }
+    await client.query('COMMIT'); return { atualizados };
+  } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+}
 
 export async function confirmImport(importId: string, body: unknown) { const id = uuid(importId, 'importacao_id'); const requested = isRecord(body) && Array.isArray(body.item_ids) ? body.item_ids.map(value => uuid(value, 'item_id')) : null; const rows = await pool.query('SELECT id,status_preview,pendencias,payload_normalizado,payload_original,identificador_externo,linha_original,planilha FROM abastecimento_importacao_itens WHERE importacao_id=$1 ORDER BY linha_original', [id]); const selected = rows.rows.filter(row => (!requested || requested.includes(row.id)) && row.status_preview === 'PRONTO'); const result = { importadas: 0, ja_importados: 0, pendentes: rows.rows.filter(row => row.status_preview !== 'PRONTO' && row.status_preview !== 'IMPORTADO').length, falhas: [] as Array<{ item_id: string; identificador_externo: string; motivo: string }> }; for (const row of selected) { const item = itemFromDb(row); const client = await pool.connect(); try { await client.query('BEGIN'); const existing = await client.query('SELECT 1 FROM abastecimentos WHERE origem_sistema=\'POLIFROTA\' AND identificador_externo=$1', [item.identificador_externo]); if (existing.rowCount) { await client.query("UPDATE abastecimento_importacao_itens SET status_preview='JA_IMPORTADO' WHERE id=$1", [row.id]); await client.query('COMMIT'); result.ja_importados++; continue; } if (!item.obra_id || !item.produto_id || !item.data_hora || !item.litros || item.valor_total === null || !item.tipo_destinatario) throw new Error('Dados obrigatórios ausentes no preview.'); await client.query('INSERT INTO abastecimentos(origem_sistema,identificador_externo,data_hora,produto_id,obra_id,tipo_destinatario,frota_id,terceiro_id,destinacao_especial_id,identificacao_original,placa_original,frota_original,litros,valor_total,km_hr,horimetro,bico_codigo_original,bico_descricao_original,frentista_original,arquivo_nome_original,planilha_original,linha_original,payload_original,importacao_id) VALUES(\'POLIFROTA\',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)', [item.identificador_externo, item.data_hora, item.produto_id, item.obra_id, item.tipo_destinatario, item.frota_id, item.terceiro_id, item.destinacao_especial_id, item.identificacao_original, item.placa_original, item.frota_original, item.litros, item.valor_total, item.km_hr, item.horimetro, item.bico_codigo_original, item.bico_descricao_original, item.frentista_original, (await pool.query<{arquivo_nome:string}>('SELECT arquivo_nome FROM abastecimento_importacoes WHERE id=$1',[id])).rows[0]?.arquivo_nome ?? 'upload', item.planilha_original, item.linha_original, item.payload_original, id]); await client.query("UPDATE abastecimento_importacao_itens SET status_preview='IMPORTADO' WHERE id=$1", [row.id]); await client.query('COMMIT'); result.importadas++; } catch (error) { await client.query('ROLLBACK'); result.falhas.push({ item_id: row.id, identificador_externo: item.identificador_externo, motivo: error instanceof Error ? error.message : 'Falha ao confirmar.' }); } finally { client.release(); } } const remaining = await pool.query<{ status_preview: PreviewStatus }>('SELECT status_preview FROM abastecimento_importacao_itens WHERE importacao_id=$1', [id]); const finished = remaining.rows.every(row => row.status_preview === 'IMPORTADO' || row.status_preview === 'JA_IMPORTADO'); await pool.query('UPDATE abastecimento_importacoes SET status=$2,finalizada_at=CASE WHEN $2=\'CONCLUIDA\' THEN now() ELSE finalizada_at END WHERE id=$1', [id, finished ? 'CONCLUIDA' : result.falhas.length && !result.importadas ? 'ERRO' : 'PREVIA']); return { ...result, status: finished ? 'CONCLUIDA' : 'PREVIA' }; }
 

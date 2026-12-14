@@ -95,3 +95,26 @@ test('contagens nao tratam flags antigas de itens importados como pendencias', (
   assert.equal(importacaoCounts([imported]).pendentes, 0);
   assert.equal(importacaoCounts([imported]).pendentesDestinatario, 0);
 });
+
+test('conflitos entre fontes e colisão com frota própria exigem revisão', () => {
+  const first='66666666-6666-4666-8666-666666666666', second='77777777-7777-4777-8777-777777777777';
+  const source=row({placaOriginal:' abc-1d23 ',placaNormalizada:'ABC1D23',frotaOriginal:null,frotaNormalizada:null});
+  const identity=(id:string,status='ATIVO')=>({terceiro_id:id,identificacao_normalizada:'ABC1D23',status});
+  const duplicate=buildPreviewItem(source,context({frotas:[],terceiroIdentificacoes:[identity(first),identity(first)]}));
+  assert.equal(duplicate.terceiro_id,first);
+  const collision=buildPreviewItem(source,context({terceiroIdentificacoes:[identity(first)]}));
+  assert.equal(collision.tipo_destinatario,null);assert.ok(collision.pendencias.motivos.includes('CONFLITO_FROTA_TERCEIRO'));
+  const conflict=buildPreviewItem(source,context({terceiroIdentificacoes:[identity(first),identity(second)]}));
+  assert.equal(conflict.tipo_destinatario,null);assert.ok(conflict.pendencias.motivos.includes('CONFLITO_TERCEIRO_IDENTIFICACAO'));
+  const inactive=buildPreviewItem(source,context({frotas:[],terceiroIdentificacoes:[identity(first,'INATIVO')]}));
+  assert.equal(inactive.tipo_destinatario,null);
+});
+
+test('quinze identificações sintéticas reconhecem vínculo ativo sem alterar caracteres', () => {
+  const codes=Array.from({length:15},(_,i)=>`TESTE${i}`);
+  for (const code of codes) {
+    const third='66666666-6666-4666-8666-666666666666';
+    const result=buildPreviewItem(row({placaOriginal:code,placaNormalizada:code,frotaOriginal:null,frotaNormalizada:null}),context({frotas:[],terceiroIdentificacoes:[{terceiro_id:third,identificacao_normalizada:code,status:'ATIVO'}]}));
+    assert.equal(result.terceiro_id,third,code);
+  }
+});

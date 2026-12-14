@@ -22,6 +22,7 @@ import {
   confirmPreview,
   getImportacaoPreview,
   getImportacoesEmAndamento,
+  reavaliarDestinatarios,
   removeSubstitution,
   resolvePreviewBatch,
   resolvePreviewItem,
@@ -528,6 +529,7 @@ export function AbastecimentosImportarPoliFrotaPage() {
       </section>
       {preview && (
         <>
+          <button type="button" className="button" disabled={loading || savingBatch || confirming} onClick={() => { if (loading) return; setLoading(true); setError(null); void reavaliarDestinatarios(preview.id).then(async result => { setPreview(await getImportacaoPreview(preview.id)); setSuccess(`${result.atualizados} destinatário(s) reavaliado(s).`); }).catch(e => setError(errorMessage(e, 'Não foi possível reavaliar os destinatários.'))).finally(() => setLoading(false)); }}>Reavaliar destinatários pendentes</button>
           <section className="import-summary">
             <Summary label="Encontrados" value={preview.counts.total} />
             <Summary
