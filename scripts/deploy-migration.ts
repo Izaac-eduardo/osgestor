@@ -21,6 +21,7 @@ export const allowedVersions = new Map([
   ['052', '052_contabilidade_identidade_ocorrencia.sql'],
   ['053', '053_execucoes_os_incompletas.sql'],
   ['054', '054_aliases_lotacao.sql'],
+  ['055', '055_cancelamento_previas_lotacao.sql'],
 ]);
 const allowedDatabases = new Set(['oficina', 'oficina_teste_fase051', 'osgestor_prod', 'osgestor_docker_test']);
 
@@ -28,7 +29,7 @@ export function validateArguments(args: { mode: string; database?: string; versi
   if (!['preview', 'apply'].includes(args.mode)) throw new Error('Use exatamente um modo: --preview ou --apply.');
   if (!args.database) throw new Error('Informe explicitamente --database=NOME.');
   if (!allowedDatabases.has(args.database)) throw new Error(`Banco alvo não autorizado: ${args.database}.`);
-  if (!args.version || !allowedVersions.has(args.version)) throw new Error('Informe --version entre 039 e 054.');
+  if (!args.version || !allowedVersions.has(args.version)) throw new Error('Informe --version entre 039 e 055.');
   if (args.mode === 'apply' && args.confirmedTarget !== args.database) throw new Error('O modo --apply exige --confirm-target com o mesmo nome do banco alvo.');
   if (args.configuredDatabase && args.configuredDatabase !== args.database) throw new Error('DB_NAME diverge do banco alvo informado.');
   return allowedVersions.get(args.version)!;

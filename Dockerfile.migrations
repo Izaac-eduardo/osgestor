@@ -65,6 +65,7 @@ COPY database/migrations/051_historico_lotacao.sql ./database/migrations/051_his
 COPY database/migrations/052_contabilidade_identidade_ocorrencia.sql ./database/migrations/052_contabilidade_identidade_ocorrencia.sql
 COPY database/migrations/053_execucoes_os_incompletas.sql ./database/migrations/053_execucoes_os_incompletas.sql
 COPY database/migrations/054_aliases_lotacao.sql ./database/migrations/054_aliases_lotacao.sql
+COPY database/migrations/055_cancelamento_previas_lotacao.sql ./database/migrations/055_cancelamento_previas_lotacao.sql
 
 RUN chmod -R a+rX /app/scripts /app/database/migrations /app/src
 

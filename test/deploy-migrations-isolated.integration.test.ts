@@ -56,33 +56,33 @@ async function prepare(database: string, through: number): Promise<{ client: Poo
   }
 }
 
-test('instalacao limpa aplica 001-053; segunda execucao nao reaplica migrations', async () => {
-  const { client, migrations } = await prepare(disposableDatabases[0]!, 53);
+test('instalacao limpa aplica 001-055; segunda execucao nao reaplica migrations', async () => {
+  const { client, migrations } = await prepare(disposableDatabases[0]!, 55);
   try {
     const applied = await client.query<{ count: string; first: string; last: string }>("SELECT count(*)::text AS count,min(version) AS first,max(version) AS last FROM schema_migrations WHERE version ~ '^\\d{3}_'");
-    assert.equal(applied.rows[0]?.count, '53');
+    assert.equal(applied.rows[0]?.count, '55');
     assert.equal(applied.rows[0]?.first, migrations[0]?.name);
-    assert.equal(applied.rows[0]?.last, migrations[52]?.name);
+    assert.equal(applied.rows[0]?.last, migrations[54]?.name);
     const secondRun = await applyMigrations(client, migrations);
     assert.deepEqual(secondRun.applied, []);
-    assert.equal(secondRun.skipped.length, 53);
-    assert.equal((await client.query('SELECT count(*)::int count FROM schema_migrations')).rows[0]?.count, 53);
+    assert.equal(secondRun.skipped.length, 55);
+    assert.equal((await client.query('SELECT count(*)::int count FROM schema_migrations')).rows[0]?.count, 55);
   } finally { client.release(); }
 });
 
-test('atualizacao de 045 para 053 preserva dados e reexecucao e idempotente', async () => {
+test('atualizacao de 045 para 055 preserva dados e reexecucao e idempotente', async () => {
   const { client } = await prepare(disposableDatabases[1]!, 45);
   try {
     await client.query('CREATE TABLE migration_preservation_fixture(id integer PRIMARY KEY,value text NOT NULL)');
     await client.query("INSERT INTO migration_preservation_fixture VALUES(1,'preserve-this-row')");
-    const upgrade = await applyMigrationsThrough(client, '053');
-    assert.equal(upgrade.applied.length, 8);
-    assert.deepEqual(upgrade.applied.map(name => name.slice(0, 3)), ['046', '047', '048', '049', '050', '051', '052', '053']);
+    const upgrade = await applyMigrationsThrough(client, '055');
+    assert.equal(upgrade.applied.length, 10);
+    assert.deepEqual(upgrade.applied.map(name => name.slice(0, 3)), ['046', '047', '048', '049', '050', '051', '052', '053', '054', '055']);
     assert.equal(upgrade.skipped.length, 7);
     assert.deepEqual((await client.query('SELECT * FROM migration_preservation_fixture')).rows, [{ id: 1, value: 'preserve-this-row' }]);
-    const repeat = await applyMigrationsThrough(client, '053');
+    const repeat = await applyMigrationsThrough(client, '055');
     assert.equal(repeat.applied.length, 0);
-    assert.equal(repeat.skipped.length, 15);
+    assert.equal(repeat.skipped.length, 17);
     assert.deepEqual((await client.query('SELECT * FROM migration_preservation_fixture')).rows, [{ id: 1, value: 'preserve-this-row' }]);
   } finally { client.release(); }
 });
@@ -111,16 +111,16 @@ test('Docker migration runner tambem faz rollback e deixa migration falha fora d
   } finally { client.release(); }
 });
 
-test('imagem de migrations declara os arquivos 039-054 e o runner Docker exige sequencia ate 054', async () => {
+test('imagem de migrations declara os arquivos 039-055 e o runner Docker exige sequencia ate 055', async () => {
   const dockerfile = await readFile('Dockerfile.migrations', 'utf8');
   const maintenanceDockerfile = await readFile('Dockerfile.maintenance', 'utf8');
   const productionCompose = await readFile('compose.prod.yaml', 'utf8');
-  for (let version = 39; version <= 54; version += 1) {
+    for (let version = 39; version <= 55; version += 1) {
     const prefix = String(version).padStart(3, '0');
     const migration = (await loadMigrations(version)).at(-1)!;
     if (version >= 39) assert.ok(dockerfile.includes(migration.name), `Dockerfile.migrations must copy ${migration.name}`);
     assert.ok(maintenanceDockerfile.includes('COPY database/migrations ./database/migrations'));
     assert.equal(migration.name.slice(0, 3), prefix);
   }
-  assert.match(productionCompose, /prod-migrations:[\s\S]*?dockerfile: Dockerfile\.migrations[\s\S]*?--version=054[\s\S]*?--confirm-target=/);
+  assert.match(productionCompose, /prod-migrations:[\s\S]*?dockerfile: Dockerfile\.migrations[\s\S]*?--version=055[\s\S]*?--confirm-target=/);
 });

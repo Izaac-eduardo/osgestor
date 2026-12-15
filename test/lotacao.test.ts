@@ -10,7 +10,7 @@ import {pool} from '../src/config/database.js';
 import {app} from '../src/app.js';
 import {hashPassword} from '../src/services/password.service.js';
 import type {AuthenticatedRequestUser} from '../src/types/auth.js';
-import {analisarMapa,confirmarMapa,getMapa,historicoLotacao,listarLotacoes,revisarMapa,transferirLotacao} from '../src/services/lotacao.service.js';
+import {analisarMapa,cancelarMapa,confirmarMapa,getMapa,historicoLotacao,listarLotacoes,revisarMapa,transferirLotacao} from '../src/services/lotacao.service.js';
 import {resolveObra} from '../src/services/obra-resolver.service.js';
 import {analisarContabilidade,confirmarContabilidadeProntos,atribuirObraContabilidade} from '../src/services/contabilidade-import.service.js';
 import {parseMapaEquipamentos} from '../src/imports/mapa-equipamentos.js';
@@ -28,6 +28,19 @@ before(async()=>{
  for(let i=0;i<3;i++)works.push((await pool.query("INSERT INTO obras(codigo,nome,status) VALUES($1,$2,'ATIVA') RETURNING id",[`${run}${i}`,`Obra ${run} ${i}`])).rows[0].id);
  product=(await pool.query("INSERT INTO abastecimento_produtos(codigo,nome,tipo,permite_entrada,permite_distribuicao,permite_abastecimento) VALUES($1,$1,'DIESEL',true,true,true) RETURNING id",[run])).rows[0].id;
  for(const role of ['ADMIN','OPERADOR','GESTOR']){const name=`${run}${users.length}`;const r=(await pool.query("INSERT INTO usuarios(username,email,password_hash,role,status,must_change_password) VALUES($1,$2,$3,$4,'ATIVO',false) RETURNING *",[name,`${name}@example.invalid`,await hashPassword(password),role])).rows[0];users.push({...r,sessionId:'test',tokenHash:'test'});}
+});
+test('cancelamento de prévia exige ADMIN, preserva dados, audita e bloqueia edição/confirmação',async()=>{
+ const f=await createFleet();const p=await analyze([[f.codigo,`${run}0`]],'2028-02-01',users[1]);
+ await assert.rejects(()=>cancelarMapa(p.id,users[1]),/ADMIN/);
+ const cancelled=await cancelarMapa(p.id,users[0]);assert.equal(cancelled.status,'CANCELADA');
+ assert.equal((await getMapa(p.id)).status,'CANCELADA');
+ await assert.rejects(()=>revisarMapa(p.id,[],users[0]),/cancelado/);
+ await assert.rejects(()=>confirmarMapa(p.id,users[0]),/cancelado/);
+ assert.equal((await pool.query("SELECT status FROM importacoes_lotacao WHERE id=$1",[p.id])).rows[0].status,'CANCELADA');
+ assert.equal((await pool.query("SELECT count(*)::int n FROM auditoria WHERE entidade='importacao_lotacao' AND entidade_id=$1 AND acao='CANCELAR'",[p.id])).rows[0].n,1);
+ const concurrent=await analisarMapa(workbook([[f.codigo,`${run}0`]]),`${run}-cancel-race.xlsx`,'2028-02-02',users[1]);mapIds.push(concurrent.id);
+ const results=await Promise.allSettled([cancelarMapa(concurrent.id,users[0]),cancelarMapa(concurrent.id,users[0])]);
+ assert.equal(results.filter(result=>result.status==='fulfilled').length,1);assert.equal(results.filter(result=>result.status==='rejected').length,1);
 });
 test('leitura por cabeçalhos em posições e abas variáveis rejeita colunas ausentes e ambíguas',()=>{
  const r=parseMapaEquipamentos(workbook([['Obra X','EX01']],['Obra','Frota']));assert.equal(r[0]!.frota_original,'EX01');assert.equal(r[0]!.linha,4);

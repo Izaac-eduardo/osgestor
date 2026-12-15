@@ -72,10 +72,10 @@ async function initializeCleanDatabase(connection: { host: string; port: number;
   const client = await isolatedPool.connect();
   try {
     if ((await client.query<{ database: string }>('SELECT current_database() AS database')).rows[0]?.database !== name) throw new Error('Clean test database identity check failed.');
-    const migrations = await loadMigrations(54);
+    const migrations = await loadMigrations(55);
     await ensureControlTable(client);
     const result = await applyMigrations(client, migrations);
-    if (result.applied.length !== 54 || result.skipped.length !== 0) throw new Error(`Expected a clean installation of 54 migrations; applied ${result.applied.length} and skipped ${result.skipped.length}.`);
+    if (result.applied.length !== 55 || result.skipped.length !== 0) throw new Error(`Expected a clean installation of 55 migrations; applied ${result.applied.length} and skipped ${result.skipped.length}.`);
   } finally { client.release(); await isolatedPool.end(); }
 }
 
@@ -107,11 +107,11 @@ async function main(): Promise<void> {
     try {
       const target = await testClient.query<{ db: string }>('SELECT current_database() AS db');
       if (target.rows[0]?.db !== database) throw new Error('Connected database differs from the generated disposable target.');
-      const migrations = await loadMigrations(54);
+      const migrations = await loadMigrations(55);
       await normalizeClonedMigrationHistory(testClient, migrations);
       await ensureControlTable(testClient);
       const result = await applyMigrations(testClient, migrations);
-      if (result.applied.length + result.skipped.length !== 54) throw new Error(`Expected 54 migrations in the isolated database; found ${result.applied.length + result.skipped.length}.`);
+      if (result.applied.length + result.skipped.length !== 55) throw new Error(`Expected 55 migrations in the isolated database; found ${result.applied.length + result.skipped.length}.`);
     } finally { testClient.release(); }
     console.log(`Backend test database: ${database} (isolated template copy; source ${approvedSourceDatabase} unchanged; migrations 001â€“053)`);
     const files = await listTestFiles();

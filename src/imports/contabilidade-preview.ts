@@ -29,9 +29,12 @@ export type ConfirmationBlockItem = {
   duplicado_no_arquivo: boolean
   duplicidade_revisada: boolean
   revisao_status?: string
+  destinacao_revisao?: string
+  classificacao?: string
+  despesa_compartilhada_status?: ContabilDespesaCompartilhadaStatus
   incompatibilidade_regra_arla32?: { status: 'PENDENTE' | 'REGULARIZADA' }
 }
 
 export function contabilPreviewBlocksConfirmation(items: ConfirmationBlockItem[], foraPeriodo: number, arquivoJaImportado = false, historicoSemPeriodo = 0): boolean {
-  return arquivoJaImportado || foraPeriodo > 0 || historicoSemPeriodo > 0 || items.some(item => item.valor_total_invalido || item.combustivel_status === 'AMBIGUO' || (item.incompatibilidade_regra_arla32?.status === 'PENDENTE') || (item.duplicado_em_importacao_anterior && !item.duplicidade_revisada) || (item.duplicado_no_arquivo && !item.duplicidade_revisada) || (item.revisao_status !== undefined && item.revisao_status !== 'RESOLVIDA'))
+  return arquivoJaImportado || foraPeriodo > 0 || historicoSemPeriodo > 0 || items.some(item => item.valor_total_invalido || item.combustivel_status === 'AMBIGUO' || (item.incompatibilidade_regra_arla32?.status === 'PENDENTE') || (item.duplicado_em_importacao_anterior && !item.duplicidade_revisada) || (item.duplicado_no_arquivo && !item.duplicidade_revisada) || (item.revisao_status !== undefined && item.revisao_status !== 'RESOLVIDA') || (item.destinacao_revisao === 'PENDENTE' && !['AGUARDANDO_DECISAO', 'APROVADA'].includes(String(item.despesa_compartilhada_status ?? ''))))
 }

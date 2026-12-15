@@ -65,6 +65,7 @@ export function LotacaoFrotasPage() {
   const [aliasId, setAliasId] = useState('')
   const [groupName, setGroupName] = useState('')
   const [groupWork, setGroupWork] = useState('')
+  const [cancelTarget, setCancelTarget] = useState<Import | null>(null)
   const fleetPageSize = 50
 
   const workLabel = (id: string) => { const work = works.find(item => item.id === id); return work ? `${work.codigo} · ${work.nome}` : id }
@@ -94,6 +95,10 @@ export function LotacaoFrotasPage() {
   const review = async (changes: ReviewChange[]) => {
     if (!preview || !changes.length) return
     await run(async () => { setPreview((await api.patch<Preview>(`/lotacoes/importacoes/${preview.id}/revisar`, { alteracoes: changes })).data); setSelection([]) })
+  }
+  const cancelImport = async () => {
+    if (!cancelTarget) return
+    await run(async () => { await api.post(`/lotacoes/importacoes/${cancelTarget.id}/cancelar`); if (preview?.id === cancelTarget.id) setPreview(current => current ? { ...current, status: 'CANCELADA' } : current); await loadImports(); setCancelTarget(null); setMessage('Prévia cancelada e preservada no histórico.') })
   }
   const historyFor = async (id: string) => {
     if (busy) return
@@ -128,6 +133,7 @@ export function LotacaoFrotasPage() {
   }
 
   return <>
+    {cancelTarget && <div className="lotacao-history-backdrop" role="presentation" onClick={() => setCancelTarget(null)}><section className="maintenance-panel lotacao-history-dialog" role="dialog" aria-modal="true" aria-labelledby="lotacao-cancel-title" onClick={event => event.stopPropagation()}><header className="lotacao-preview-heading"><div><h2 id="lotacao-cancel-title">Cancelar prévia</h2><p>{cancelTarget.arquivo_nome} · {cancelTarget.data_referencia}</p></div></header><p>A prévia será preservada no histórico e não poderá mais ser editada ou confirmada. Nenhuma lotação existente será alterada.</p><div className="lotacao-heading-actions"><button type="button" className="button button--secondary" disabled={busy} onClick={() => setCancelTarget(null)}>Voltar</button><button type="button" className="button button--primary" disabled={busy} onClick={() => void cancelImport()}>Confirmar cancelamento</button></div></section></div>}
     {historyFleet && <div className="lotacao-history-backdrop" role="presentation" onClick={() => setHistoryFleet('')}><section className="maintenance-panel lotacao-history-dialog" role="dialog" aria-modal="true" aria-labelledby="lotacao-history-title" onClick={event => event.stopPropagation()}><header className="lotacao-preview-heading"><div><h2 id="lotacao-history-title">Histórico · {fleets.find(fleet => fleet.id === historyFleet)?.codigo ?? historyFleet}</h2><p>Datas finais são inclusivas. O início efetivo é separado da data observada.</p></div><button type="button" className="button" onClick={() => setHistoryFleet('')}>Fechar</button></header>{historyLoading && <p role="status">Carregando histórico…</p>}{historyError && <p className="maintenance-error" role="alert">{historyError}</p>}{!historyLoading && !historyError && <div className="maintenance-table-wrap"><table className="lotacao-table"><thead><tr><th>Obra</th><th>Início efetivo</th><th>Fim</th><th>Observada</th><th>Última observação</th><th>Origem</th><th>Justificativa</th></tr></thead><tbody>{history.map(item => <tr key={item.id}><td>{workLabel(item.obra_id)}</td><td>{item.data_inicio}<small>{item.data_efetiva_conhecida ? 'Data efetiva informada' : 'Início observado'}</small></td><td>{item.data_fim ?? 'Aberta'}</td><td>{item.data_observada}</td><td>{item.ultima_observacao}</td><td>{item.origem ?? '—'}<small>{item.importacao_id ? `Importação ${item.importacao_id}` : 'Registro manual'}</small></td><td>{item.justificativa || '—'}</td></tr>)}</tbody></table>{!history.length && <p>Sem histórico conhecido para esta frota.</p>}</div>}</section></div>}
     <div className="lotacao-page"><PageHeader title="Lotação dos equipamentos" subtitle="Consulte a localização conhecida em cada data e revise mapas de equipamentos sem presumir associações ambíguas." />
     {error && <p className="maintenance-error" role="alert">{error}</p>}
@@ -158,16 +164,17 @@ export function LotacaoFrotasPage() {
     </div>{busy && <p role="status">Processando solicitação…</p>}{error && <p className="maintenance-error" role="alert">{error}</p>}</form>}
 
     {preview && <section className="maintenance-panel lotacao-preview-section">
-      <header className="lotacao-preview-heading"><div><h2>Prévia · {preview.arquivo_nome}</h2><p>{preview.data_referencia} · {preview.status === 'CONFIRMADA' ? 'Confirmada' : 'Em revisão'}</p></div><div className="lotacao-heading-actions">
-        {canPrepare && preview.status !== 'CONFIRMADA' && <button className="button" disabled={busy} onClick={() => void refreshPreview()}>Atualizar prévia</button>}
-        {isAdmin && preview.status !== 'CONFIRMADA' && <button type="button" className="button button--primary" disabled={busy || preview.itens.some(row => !['NOVA', 'TRANSFERENCIA', 'SEM_ALTERACAO', 'IGNORADA'].includes(row.acao))} onClick={() => {
+      <header className="lotacao-preview-heading"><div><h2>Prévia · {preview.arquivo_nome}</h2><p>{preview.data_referencia} · {preview.status === 'CONFIRMADA' ? 'Confirmada' : preview.status === 'CANCELADA' ? 'Cancelada' : 'Em revisão'}</p></div><div className="lotacao-heading-actions">
+        {canPrepare && preview.status === 'EM_REVISAO' && <button className="button" disabled={busy} onClick={() => void refreshPreview()}>Atualizar prévia</button>}
+        {isAdmin && preview.status === 'EM_REVISAO' && <button type="button" className="button button--primary" disabled={busy || preview.itens.some(row => !['NOVA', 'TRANSFERENCIA', 'SEM_ALTERACAO', 'IGNORADA'].includes(row.acao))} onClick={() => {
           if (!window.confirm(`Confirmar as alterações do mapa de ${preview.data_referencia}? Códigos ou obras pendentes bloqueiam a confirmação; frotas ausentes mantêm suas vigências.`)) return
           void run(async () => { setPreview((await api.post<Preview>(`/lotacoes/importacoes/${preview.id}/confirmar`)).data); await loadCurrent(); await loadImports(); setMessage('Mapa confirmado e histórico atualizado.') })
         }}>Confirmar mapa</button>}
       </div></header>
       <div className="lotacao-summary">{Object.entries(preview.resumo).map(([key, value]) => <span key={key}>{labels[key] ?? key}: <strong>{value}</strong></span>)}</div>
       <div className="lotacao-review-tools">
-        {canPrepare && preview.status !== 'CONFIRMADA' && <div className="lotacao-bulk-tools">
+        {isAdmin && preview.status === 'EM_REVISAO' && <button type="button" className="button button--secondary" disabled={busy} onClick={() => { const item = imports.find(entry => entry.id === preview.id); if (item) setCancelTarget(item) }}>Cancelar prévia</button>}
+        {canPrepare && preview.status === 'EM_REVISAO' && <div className="lotacao-bulk-tools">
           <label>Nome original pendente<select value={groupName} onChange={event => setGroupName(event.target.value)}><option value="">Selecione</option>{pendingNames.map(name => <option key={name}>{name}</option>)}</select></label>
           <label>Obra<select value={groupWork} onChange={event => setGroupWork(event.target.value)}><option value="">Selecione</option>{works.filter(work => work.status === 'ATIVA').map(work => <option key={work.id} value={work.id}>{work.codigo} · {work.nome}</option>)}</select></label>
           <button type="button" className="button" disabled={busy || !groupName || !groupWork} onClick={() => void review(preview.itens.filter(row => !row.obra_id && !row.ignorada && row.obra_original === groupName).map(row => ({ chave: row.chave, obra_id: groupWork })))}>Atribuir aos pendentes</button>
@@ -178,7 +185,7 @@ export function LotacaoFrotasPage() {
           <label>Aba de origem<select value={sheetFilter} onChange={event => setSheetFilter(event.target.value)}><option value="">Todas</option>{sheets.map(sheet => <option key={sheet}>{sheet}</option>)}</select></label>
           <label>Grupo/contexto<select value={groupFilter} onChange={event => setGroupFilter(event.target.value)}><option value="">Todos</option>{groups.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
         </div>
-        {canPrepare && preview.status !== 'CONFIRMADA' && <div className="lotacao-bulk-tools">
+        {canPrepare && preview.status === 'EM_REVISAO' && <div className="lotacao-bulk-tools">
           <label><input type="checkbox" checked={eligibleRows.length > 0 && eligibleRows.every(row => selection.includes(row.chave))} onChange={event => setSelection(event.target.checked ? [...new Set([...selection, ...eligibleRows.map(row => row.chave)])] : selection.filter(key => !eligibleRows.some(row => row.chave === key)))} />Selecionar elegíveis exibidos ({eligibleRows.length})</label>
           <span>{selection.length} selecionado(s)</span>
           <label>Frota<select value={bulkFleet} onChange={event => setBulkFleet(event.target.value)}><option value="">Sem alteração</option>{fleets.filter(fleet => fleet.status === 'ATIVO').map(fleet => <option key={fleet.id} value={fleet.id}>{fleet.codigo} · {fleet.descricao}</option>)}</select></label>
@@ -187,7 +194,7 @@ export function LotacaoFrotasPage() {
         </div>}
       </div>
       <div className="maintenance-table-wrap lotacao-preview-wrap"><table className="lotacao-table lotacao-preview"><thead><tr><th>Seleção</th><th>Origem</th><th>Código original</th><th>Frota identificada</th><th>Obra/contexto original</th><th>Obra selecionada</th><th>Situação / motivo</th><th>Ações</th></tr></thead><tbody>
-        {visibleRows.map(row => <MapRow key={`${preview.id}:${row.chave}`} row={row} fleets={fleets} works={works} busy={busy || !canPrepare || preview.status === 'CONFIRMADA'} readOnly={preview.status === 'CONFIRMADA'} selectable={eligibleRows.some(item => item.chave === row.chave)} selected={selection.includes(row.chave)} onSelect={checked => setSelection(currentSelection => checked ? [...new Set([...currentSelection, row.chave])] : currentSelection.filter(key => key !== row.chave))} onSave={change => void review([change])} />)}
+        {visibleRows.map(row => <MapRow key={`${preview.id}:${row.chave}`} row={row} fleets={fleets} works={works} busy={busy || !canPrepare || preview.status !== 'EM_REVISAO'} readOnly={preview.status !== 'EM_REVISAO'} selectable={eligibleRows.some(item => item.chave === row.chave)} selected={selection.includes(row.chave)} onSelect={checked => setSelection(currentSelection => checked ? [...new Set([...currentSelection, row.chave])] : currentSelection.filter(key => key !== row.chave))} onSave={change => void review([change])} />)}
       </tbody></table>{!visibleRows.length && <p>Nenhum item corresponde aos filtros.</p>}</div>
       {preview.ausentes.length > 0 && <details><summary>Ausentes neste mapa ({preview.ausentes.length}) — vigências preservadas</summary><ul>{preview.ausentes.map(item => <li key={item.frota_id}>{item.codigo} · {workLabel(item.obra_id)}</li>)}</ul></details>}
     </section>}
@@ -210,7 +217,7 @@ export function LotacaoFrotasPage() {
     </div></form></details>}
 
     <details className="maintenance-panel lotacao-history-section"><summary>Histórico das importações</summary><div className="maintenance-table-wrap"><table className="lotacao-table"><thead><tr><th>Arquivo</th><th>Referência</th><th>Situação</th><th>Ações</th></tr></thead><tbody>
-      {imports.map(item => <tr key={item.id}><td>{item.arquivo_nome}</td><td>{item.data_referencia}</td><td>{item.status === 'CONFIRMADA' ? 'Confirmada' : 'Em revisão'}</td><td><button className="button" disabled={busy} onClick={() => void run(async () => { setPreview((await api.get<Preview>(`/lotacoes/importacoes/${item.id}`)).data); setSelection([]) })}>Abrir prévia</button></td></tr>)}
+      {imports.map(item => <tr key={item.id}><td>{item.arquivo_nome}</td><td>{item.data_referencia}</td><td>{item.status === 'CONFIRMADA' ? 'Confirmada' : item.status === 'CANCELADA' ? 'Cancelada' : 'Em revisão'}</td><td><button className="button" disabled={busy} onClick={() => void run(async () => { setPreview((await api.get<Preview>(`/lotacoes/importacoes/${item.id}`)).data); setSelection([]) })}>Abrir prévia</button>{isAdmin && item.status === 'EM_REVISAO' && <button type="button" className="button button--secondary" disabled={busy} onClick={() => setCancelTarget(item)}>Cancelar</button>}</td></tr>)}
     </tbody></table>{!imports.length && <p>Nenhum mapa analisado.</p>}</div></details></div>
   </>
 }

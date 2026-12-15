@@ -44,7 +44,7 @@ async function plan(db:Db,id:string,name:string,date:string,status:string,raw:Ma
   const manualWork=row.obra_correspondencia==='MANUAL'||(!row.obra_correspondencia&&row.obra_id)?row.obra_id:undefined;
   const workId=manualWork??exactWork??aliasWork??existingWork;
   const effective=lotacaoDate(row.data_efetiva??date);
-  const item:PlanRow={...row,frota_id:fleetId,obra_id:workId,acao:'NOVA',efetiva:effective,motivo:undefined,conflito_duplicidade:false,
+  const item:PlanRow={...row,frota_id:fleetId,obra_id:workId,acao:'NOVA',efetiva:effective,motivo:row.motivo_ignorada,conflito_duplicidade:false,
    frota_correspondencia:row.frota_correspondencia??(row.frota_id?'MANUAL':exactId?'EXATA':aliasId?'ALIAS':undefined),
    obra_correspondencia:manualWork?'MANUAL':exactWork?'EXATA':aliasWork||existingWork?'ALIAS':undefined,
    ocorrencias:row.ocorrencias?.length?row.ocorrencias:[{chave:row.chave,aba:row.aba,linha:row.linha,coluna:row.coluna,grupo_id:row.grupo_id,grupo_tipo:row.grupo_tipo,contexto_original:row.contexto_original,frota_original:row.frota_original,obra_original:row.obra_original,dados_originais:row.dados_originais}]};
@@ -53,11 +53,11 @@ async function plan(db:Db,id:string,name:string,date:string,status:string,raw:Ma
   else if(!workId||!works.some(w=>w.id===workId))item.acao='OBRA_DESCONHECIDA';
   else{
    const current=await latest(db,fleetId);item.atual=current;
-   if(effective>date){item.acao='CONFLITO';item.motivo='Effective date is after map observation date.';}
-   else if(current&&(date<current.ultima_observacao||effective<current.data_inicio||current.data_fim!==null)){item.acao='RETROATIVO';item.motivo='Retroactive map or a closed current interval requires explicit ADMIN handling.';}
+   if(effective>date){item.acao='CONFLITO';item.motivo='A data efetiva é posterior à data de observação do mapa.';}
+   else if(current&&(date<current.ultima_observacao||effective<current.data_inicio||current.data_fim!==null)){item.acao='RETROATIVO';item.motivo='Mapa retroativo ou vigência atual encerrada exige decisão explícita de ADMIN.';}
    else if(current?.obra_id===workId)item.acao='SEM_ALTERACAO';
    else if(current&&effective<=current.data_inicio){item.acao='CONFLITO';item.motivo='Different work assignments have the same effective start.';}
-   else if(current&&effective<=current.ultima_observacao){item.acao='RETROATIVO';item.motivo='Transfer contradicts a later observation and requires explicit ADMIN handling.';}
+   else if(current&&effective<=current.ultima_observacao){item.acao='RETROATIVO';item.motivo='A transferência contradiz uma observação posterior e exige decisão explícita de ADMIN.';}
    else if(current)item.acao='TRANSFERENCIA';
   }
   evaluated.push(item);
@@ -83,7 +83,7 @@ async function plan(db:Db,id:string,name:string,date:string,status:string,raw:Ma
    const occurrences=group.flatMap(item=>item.ocorrencias??[]);
    items.push({...first,ocorrencias:occurrences,grupo_duplicidade_id:groupId,conflito_duplicidade:false});
   }else{
-   for(const item of group)items.push({...item,grupo_duplicidade_id:groupId,conflito_duplicidade:true,acao:'CONFLITO',motivo:'Repeated equipment appears in different or ambiguous work contexts. Select one occurrence and ignore the others.'});
+   for(const item of group)items.push({...item,grupo_duplicidade_id:groupId,conflito_duplicidade:true,acao:'CONFLITO',motivo:'O equipamento aparece em contextos de obra diferentes ou ambíguos. Selecione uma ocorrência e ignore as demais.'});
   }
  }
  for(const item of evaluated.filter(row=>row.ignorada))items.push(item);
@@ -118,11 +118,11 @@ export async function analisarMapa(buffer:Buffer,name:string,dateInput:unknown,a
   await recordAudit({actor,acao:'CRIAR',modulo:'LOTACAO',entidade:'importacao_lotacao',entidadeId:id,dadosPosteriores:{arquivo_nome:name,data_referencia:date,resumo:preview.resumo}},c);return preview;
  });
 }
-export async function getMapa(id:string){return(await stored(pool,id)).previa as MapaPreview;}
+export async function getMapa(id:string){const row=await stored(pool,id);return {...row.previa as MapaPreview,status:row.status};}
 export async function revisarMapa(id:string,changes:unknown,actor?:AuthenticatedRequestUser):Promise<MapaPreview>{
  permission(actor);if(!Array.isArray(changes))throw new LotacaoError(400,'Informe as linhas a revisar.');
  return transaction(async c=>{
-  const row=await stored(c,id,true);if(row.status!=='EM_REVISAO')throw new LotacaoError(409,'Mapa já confirmado.');
+  const row=await stored(c,id,true);if(row.status!=='EM_REVISAO')throw new LotacaoError(409,row.status==='CANCELADA'?'Mapa cancelado não pode ser editado.':'Mapa já confirmado.','MAP_CANCELLED');
   const raw:MapaRow[]=row.previa.itens;
   for(const change of changes){
    if(!change||typeof change.chave!=='string')throw new LotacaoError(400,'Chave de linha inválida.');
@@ -163,7 +163,7 @@ async function move(c:PoolClient,args:{frota:string;obra:string;effective:string
  await recordAudit({actor,acao:'CRIAR',modulo:'LOTACAO',entidade:'frota_lotacao',entidadeId:inserted,dadosPosteriores:args},c);return{acao:current?'TRANSFERENCIA':'NOVA',id:inserted};
 }
 export async function confirmarMapa(id:string,actor?:AuthenticatedRequestUser):Promise<MapaPreview>{
- permission(actor,true);return transaction(async c=>{const row=await stored(c,id,true);if(row.status==='CONFIRMADA')return row.previa;
+ permission(actor,true);return transaction(async c=>{const row=await stored(c,id,true);if(row.status==='CANCELADA')throw new LotacaoError(409,'Mapa cancelado nÃ£o pode ser confirmado.','MAP_CANCELLED');if(row.status==='CONFIRMADA')return row.previa;
   await c.query("SELECT pg_advisory_xact_lock(hashtext('osgestor-lotacao'))");
   if(hash(row.arquivo_original)!==row.hash_arquivo)throw new LotacaoError(409,'Integridade do arquivo inválida.');
   const p=await plan(c,id,row.arquivo_nome,row.referencia,row.status,row.previa.itens);
@@ -171,6 +171,17 @@ export async function confirmarMapa(id:string,actor?:AuthenticatedRequestUser):P
   if(p.itens.some(i=>!['NOVA','TRANSFERENCIA','SEM_ALTERACAO','IGNORADA'].includes(i.acao)))throw new LotacaoError(409,'Resolva todas as identificações, conflitos e retroatividades antes de confirmar.');
   const results=[];for(const item of p.itens.filter(i=>i.acao!=='IGNORADA').sort((a,b)=>a.frota_id!.localeCompare(b.frota_id!))){results.push(await move(c,{frota:item.frota_id!,obra:item.obra_id!,effective:item.efetiva,observed:p.data_referencia,known:Boolean(item.data_efetiva),origin:'IMPORTACAO',importId:id},actor));}
   p.status='CONFIRMADA';await c.query("UPDATE importacoes_lotacao SET status='CONFIRMADA',previa=$2::jsonb,resultado=$3::jsonb,atualizado_em=now() WHERE id=$1",[id,JSON.stringify(p),JSON.stringify(results)]);await recordAudit({actor,acao:'IMPORTAR',modulo:'LOTACAO',entidade:'importacao_lotacao',entidadeId:id,dadosPosteriores:{resumo:p.resumo,alteracoes:results.length}},c);return p;
+ });
+}
+export async function cancelarMapa(id:string,actor?:AuthenticatedRequestUser):Promise<{id:string;status:'CANCELADA'}>{
+ permission(actor,true);return transaction(async c=>{
+  const row=await stored(c,id,true);
+  if(row.status==='CONFIRMADA')throw new LotacaoError(409,'Mapa jÃ¡ confirmado nÃ£o pode ser cancelado.','MAP_ALREADY_CONFIRMED');
+  if(row.status==='CANCELADA')throw new LotacaoError(409,'Mapa jÃ¡ estÃ¡ cancelado.','MAP_ALREADY_CANCELLED');
+  const updated=await c.query("UPDATE importacoes_lotacao SET status='CANCELADA',atualizado_em=now() WHERE id=$1 AND status='EM_REVISAO' RETURNING id",[id]);
+  if(updated.rowCount!==1)throw new LotacaoError(409,'A prÃ©via mudou de estado durante o cancelamento.','MAP_STATE_CHANGED');
+  await recordAudit({actor,acao:'CANCELAR',modulo:'LOTACAO',entidade:'importacao_lotacao',entidadeId:id,dadosAnteriores:{status:'EM_REVISAO'},dadosPosteriores:{status:'CANCELADA'}},c);
+  return {id,status:'CANCELADA'};
  });
 }
 export async function transferirLotacao(body:Record<string,unknown>,actor?:AuthenticatedRequestUser){

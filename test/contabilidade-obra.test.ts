@@ -64,8 +64,8 @@ test('atribuição individual e em massa preservam valores e registram auditoria
 test('alteração da frota invalida inclusive vínculo manual e resolve novamente',async()=>{
  const f=await fleet(),g=await fleet();await fuel(f,works[0]!);await fuel(g,works[1]!);
  const p=await draft(f);await atribuirObraContabilidade(p.token,{linhas_originais:[2],obra_id:works[0]},users[0]);
- const changed=await atribuirFrotaContabilidade(p.token,[2],g,users[0]);assert.equal(changed.itens[0]!.obra_id,works[1]);assert.equal(changed.itens[0]!.origem_vinculo_obra,'ABASTECIMENTO');
- const h=await fleet();const missing=await atribuirFrotaContabilidade(p.token,[2],h,users[0]);assert.equal(missing.itens[0]!.obra_id,null);assert.equal(missing.progresso!.pendentes,1);
+ const changed=await atribuirFrotaContabilidade(p.token,[2],g,users[0]);assert.equal(changed.itens[0]!.obra_id,works[0]);assert.equal(changed.itens[0]!.origem_vinculo_obra,'MANUAL');assert.equal(changed.itens[0]!.obra_invalida,true);assert.equal(changed.progresso!.pendentes,1);
+ const h=await fleet();const missing=await atribuirFrotaContabilidade(p.token,[2],h,users[0]);assert.equal(missing.itens[0]!.obra_id,works[0]);assert.equal(missing.itens[0]!.origem_vinculo_obra,'MANUAL');assert.equal(missing.itens[0]!.obra_invalida,false);assert.equal(missing.progresso!.prontos,1);
 });
 test('correção da referência consulta manutenção anterior à transferência e mantém competência',async()=>{
  const f=await fleet();await fuel(f,works[0]!,'2026-12-01');await fuel(f,works[1]!,ref);
