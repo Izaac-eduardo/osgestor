@@ -66,6 +66,8 @@ COPY database/migrations/052_contabilidade_identidade_ocorrencia.sql ./database/
 COPY database/migrations/053_execucoes_os_incompletas.sql ./database/migrations/053_execucoes_os_incompletas.sql
 COPY database/migrations/054_aliases_lotacao.sql ./database/migrations/054_aliases_lotacao.sql
 
+RUN chmod -R a+rX /app/scripts /app/database/migrations /app/src
+
 USER node
 
 # O container apenas confirma sua disponibilidade ao iniciar.
