@@ -2,7 +2,7 @@
 import type { Project } from '../../types/projects'
 import { formatDate } from '../../utils/formatters'
 
-export type AccountingWorkItem = { identificador_ocorrencia?: string; linha_original: number; obra_id?: string | null; origem_vinculo_obra?: string | null; data_referencia_obra?: string | null; data_referencia_obra_estimada?: boolean; evidencia_vinculo_obra?: { situacao: string; janela_inicio?: string; janela_fim?: string; evidencias?: Array<{origem:string;registro_id:string;obra_id:string;data:string}> }; importado_em?: string; obra_obrigatoria?: boolean }
+export type AccountingWorkItem = { identificador_ocorrencia?: string; linha_original: number; obra_id?: string | null; origem_vinculo_obra?: string | null; data_referencia_obra?: string | null; data_referencia_obra_estimada?: boolean; evidencia_vinculo_obra?: { situacao: string; janela_inicio?: string; janela_fim?: string; evidencias?: Array<{origem:string;registro_id:string;obra_id:string;data:string}> }; importado_em?: string; obra_obrigatoria?: boolean; fornecedor_original?: string | null; nota_original?: string | null }
 export function AccountingWorkCell({ item, projects, busy, closed, onSave }: { item: AccountingWorkItem; projects: Project[]; busy: boolean; closed: boolean; onSave: (lines: string[], work?: string, date?: string, lookup?: boolean) => Promise<void> }) {
   const [work,setWork]=useState(item.obra_id ?? '')
   const [date,setDate]=useState(item.data_referencia_obra ?? '')

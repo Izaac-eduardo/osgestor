@@ -18,11 +18,12 @@ export type { ContabilPreviewValueSummary } from '../imports/contabilidade-previ
 
 export class ContabilidadeImportError extends Error { constructor(public readonly statusCode: 400 | 403 | 404 | 409, message: string, public readonly code = 'CONTABILIDADE_ERROR', public readonly blocks?: ManualDecisionBlock[]) { super(message); } }
 export interface ContabilImportResumo { id: string; arquivo_nome: string; hash_arquivo: string; total: number; classificados: number; pendentes: number; pendentes_classificacao: number; pendentes_frota: number; reimportada: boolean; }
-export type PriorDuplicateCandidate = { id: string; arquivo_nome: string; planilha_original: string; linha_original: number; data_lancamento: string | null; data_conta: string | null; nota_original: string | null; controle_original: string | null; codigo_produto_original: string | null; produto_original: string | null; quantidade: string | null; valor_total: string | null; assinatura_normalizada: string };
+export type PriorDuplicateCandidate = { id: string; arquivo_nome: string; planilha_original: string; linha_original: number; data_lancamento: string | null; data_conta: string | null; nota_original: string | null; fornecedor_original?: string | null; controle_original: string | null; codigo_produto_original: string | null; produto_original: string | null; quantidade: string | null; valor_unitario?: string | null; valor_total: string | null; assinatura_normalizada: string };
 export interface ContabilPreviewItem { identificador_ocorrencia: string; planilha_original: string; planilha_indice: number; linha_original: number; produto_original: string | null; plano_contas_original: string | null; subcentro_original: string | null; nota_original?: string | null; controle_original?: string | null; quantidade?: number | null; valor_unitario?: number | null; tipo_movimentacao_original?: string | null; classificacao: ContabilClassification; frota: string | null; frota_id: string | null; frota_destino: string | null; identificacao_frota: ContabilFleetMatch; valor_total: number | null; data_conta: string | null; motivo_pendencia: string | null; duplicado_no_arquivo: boolean; linhas_duplicadas: number[]; duplicidade_revisada: boolean; decisao_duplicidade: 'APROVADA' | 'DESCONSIDERADA' | null; revisada_por: string | null; duplicado_em_importacao_anterior: boolean; status_duplicidade: 'COMPROVADA' | 'POSSIVEL' | 'NOVO'; correspondencias_anteriores: PriorDuplicateCandidate[]; ids_correspondencias_revisadas: string[]; fora_periodo_autorizado: boolean; valor_total_invalido: boolean; bloqueios_decisao: ManualDecisionBlock[]; despesa_compartilhada_status: ContabilDespesaCompartilhadaStatus; combustivel_status: 'FORA_ESCOPO_COMBUSTIVEL' | 'AMBIGUO' | null; revisao_status: ContabilReviewStatus; natureza_revisao: ContabilReviewNature; destinacao_revisao: ContabilReviewDestination; sugestao_revisao: string; confianca_revisao: ContabilReviewConfidence; justificativa_revisao: string | null; revisado_por: string | null; revisado_em: string | null; }
 export interface ContabilPreview { token: string; arquivo_nome: string; hash_arquivo: string; arquivo_ja_importado: boolean; total: number; periodo: AccountingPeriod; intervalo_observado: { inicio: string | null; fim: string | null }; periodo_operacional_inicio: string; frotas_identificadas: string[]; categorias: Record<ContabilClassification, number>; duplicados: number; valor_duplicado: string; fora_periodo: number; valor_fora_periodo: string; historico_sem_periodo: number; inconsistencias: number; pendentes: number; valor_pendente_classificacao: string; valor_compartilhado_aguardando: string; valor_excluido_escopo: string; compartilhadas_aguardando: number; compartilhadas_aprovadas: number; compartilhadas_desconsideradas: number; valor_compartilhado_aprovado: string; confirmacao_bloqueada: boolean; total_elegivel: string; itens: ContabilPreviewItem[]; somente_leitura: true; }
 
 type FleetRef = { id: string; codigo: string };
+export interface ContabilPreviewItem { fornecedor_original?: string | null; data_lancamento?: string | null; }
 export interface ContabilPreviewItem extends ContabilObraLink { obra_invalida?: boolean; politica_arla32?: 'SAIDA' | 'TRANSFERENCIA' | 'NAO_PREVISTA'; origem_decisao_automatica?: string; importado_em?: string; frota_inativa?: boolean; situacao_importacao?: 'IMPORTADO' | 'PRONTO' | 'PENDENTE' | 'DESCONSIDERADO'; incompatibilidade_regra_arla32?: ArlaRuleReview; revisao_arla32?: { politica: 'SAIDA' | 'TRANSFERENCIA' | 'NAO_PREVISTA'; status: 'REGULARIZADA'; natureza: string; destinacao: string; classificacao: string; por: string; em: string; motivo: string }; }
 export interface ContabilPreview {
   aviso_regra_arla32?: string;
@@ -49,7 +50,7 @@ async function findHistoricalDuplicates(db: { query: typeof pool.query }, rows: 
   const bySignature = new Map<string, PriorDuplicateCandidate[]>();
   for (const row of historical.rows) {
     const signature = normalizedAccountingCandidateSignature({ ...row, dadosOriginais: row.dados_originais });
-    const candidate: PriorDuplicateCandidate = { id: row.id, arquivo_nome: row.arquivo_nome, planilha_original: row.planilha_original, linha_original: row.linha_original, data_lancamento: row.data_lancamento, data_conta: row.data_conta, nota_original: row.nota_original, controle_original: row.controle_original, codigo_produto_original: row.codigo_produto_original, produto_original: row.produto_original, quantidade: row.quantidade, valor_total: row.valor_total, assinatura_normalizada: signature };
+    const candidate: PriorDuplicateCandidate = { id: row.id, arquivo_nome: row.arquivo_nome, planilha_original: row.planilha_original, linha_original: row.linha_original, data_lancamento: row.data_lancamento, data_conta: row.data_conta, nota_original: row.nota_original, fornecedor_original: originalField(row.dados_originais, ['FORNECEDOR', 'RAZAO SOCIAL', 'NOME FORNECEDOR', 'EMITENTE']), controle_original: row.controle_original, codigo_produto_original: row.codigo_produto_original, produto_original: row.produto_original, quantidade: row.quantidade, valor_unitario: originalField(row.dados_originais, ['VALOR UNITARIO', 'VALOR UNITÁRIO']), valor_total: row.valor_total, assinatura_normalizada: signature };
     bySignature.set(signature, [...(bySignature.get(signature) ?? []), candidate]);
   }
   const result = new Map<string, PriorDuplicateCandidate[]>();
@@ -385,6 +386,13 @@ export async function importContabilidade(buffer: Buffer, arquivoNome: string, p
 }
 
 const money = (value: number): string => value.toFixed(2);
+const originalField = (values: Record<string, unknown>, names: string[]): string | null => {
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/gi, '').toUpperCase();
+  const accepted = names.map(normalize);
+  const key = Object.keys(values).find(value => accepted.includes(normalize(value)));
+  const result = key === undefined ? null : values[key];
+  return result == null || String(result).trim() === '' ? null : String(result).trim();
+};
 export async function analisarContabilidade(buffer: Buffer, arquivoNome: string, periodInput: AccountingPeriod, actor?: AuthenticatedRequestUser): Promise<ContabilPreview> {
   const arlaVersion = 1;
   let declaredPeriod: AccountingPeriod;
@@ -415,6 +423,8 @@ export async function analisarContabilidade(buffer: Buffer, arquivoNome: string,
     const autoResolved = suggestion.destinacao === 'FORA_DO_ESCOPO' || suggestion.destinacao === 'ESTOQUE_ALMOXARIFADO' || (suggestion.classificacao !== 'PENDENTE' && suggestion.destinacao !== 'PENDENTE' && fleet.match !== 'PENDENTE');
     const reviewStatus: ContabilReviewStatus = autoResolved || row.despesaCompartilhadaStatus === 'AGUARDANDO_DECISAO' ? 'RESOLVIDA' : 'PENDENTE';
     const previewItem: ContabilPreviewItem = { identificador_ocorrencia: row.identificadorOcorrencia, planilha_original: row.planilhaOriginal, planilha_indice: row.planilhaIndice, linha_original: row.linhaOriginal, produto_original: row.produtoOriginal, plano_contas_original: row.planoContasOriginal, subcentro_original: row.subcentroOriginal, classificacao: effectiveClassification, frota: row.despesaCompartilhadaStatus === 'AGUARDANDO_DECISAO' ? null : row.subcentroOriginal, frota_id: fleet.id, frota_destino: null, identificacao_frota: fleet.match, valor_total: row.valorTotal, data_conta: row.dataConta, motivo_pendencia: pending, duplicado_no_arquivo: duplicate, linhas_duplicadas: repeatedKeys.get(row.identificadorOcorrencia)?.lines ?? [], duplicidade_revisada: false, decisao_duplicidade: null, revisada_por: null, duplicado_em_importacao_anterior: duplicatePrevious, status_duplicidade: existing.rows.length ? 'COMPROVADA' : duplicatePrevious ? 'POSSIVEL' : duplicate ? 'POSSIVEL' : 'NOVO', correspondencias_anteriores: priorCandidates, ids_correspondencias_revisadas: [], fora_periodo_autorizado: outsidePeriod, valor_total_invalido: row.valorTotalInvalido || row.valorTotal === null, bloqueios_decisao: [], despesa_compartilhada_status: row.despesaCompartilhadaStatus, combustivel_status: row.combustivelStatus, revisao_status: reviewStatus, natureza_revisao: suggestion.natureza, destinacao_revisao: suggestion.destinacao, sugestao_revisao: suggestion.motivo, confianca_revisao: suggestion.confianca, justificativa_revisao: null, revisado_por: null, revisado_em: null };
+    previewItem.fornecedor_original = originalField(row.dadosOriginais, ['FORNECEDOR', 'RAZAO SOCIAL', 'NOME FORNECEDOR', 'EMITENTE']);
+    previewItem.data_lancamento = row.dataLancamento;
     previewItem.motivo_pendencia = [pendingReason(row, fleet.match, duplicate, duplicatePrevious, undefined, reviewStatus), outsidePeriod ? 'DATA_CONTA_FORA_DO_PERIODO' : null].filter(Boolean).join(',') || null;
     previewItem.bloqueios_decisao = manualDecisionBlocks({ ...previewItem, duplicado_em_importacao_anterior: duplicatePrevious && !existing.rows.length });
     const arla = arlaPolicy(row);
@@ -634,6 +644,7 @@ export async function atribuirObraContabilidade(token: string, body: { identific
         if(item.data_referencia_obra===undefined){item.data_referencia_obra=item.data_conta;item.data_referencia_obra_estimada=true;}
         item.evidencia_vinculo_obra={situacao:'MANUAL',frota_id:item.frota_id,decidido_por:actor.username};
       }else await syncContabilObra(item,client,true);
+      if (!item.duplicado_no_arquivo && !item.duplicado_em_importacao_anterior && item.classificacao !== 'PENDENTE') item.revisao_status = 'RESOLVIDA';
       await recordAudit({actor,acao:'EDITAR',modulo:'IMPORTACOES_CONTABEIS',entidade:'previa_contabil_obra',entidadeId:`${token}:${item.linha_original}`,dadosAnteriores:before[items.indexOf(item)],dadosPosteriores:item},client);
     }
     refreshPreviewSummary(stored.preview);await savePersistentPreview(stored,actor,client);return stored.preview;
@@ -686,8 +697,32 @@ export async function revisarDuplicidadeContabil(token: string, linhaOriginal: s
   finally { duplicateReviewsInFlight.delete(key); }
 }
 
+export async function revisarDuplicidadesContabil(token: string, selectors: Array<string | number>, decisaoInput: unknown, actor?: AuthenticatedRequestUser): Promise<ContabilPreview> {
+  if (!actor || actor.role !== 'ADMIN') throw new ContabilidadeImportError(403, 'Somente ADMIN pode revisar possiveis duplicidades.', 'DUPLICATE_REVIEW_FORBIDDEN');
+  if (!selectors.length) throw new ContabilidadeImportError(400, 'Selecione ao menos uma possivel repeticao.', 'DUPLICATE_REVIEW_EMPTY');
+  const keys = selectors.map(selector => `${token}:${selector}`);
+  if (keys.some(key => duplicateReviewsInFlight.has(key))) throw new ContabilidadeImportError(409, 'Uma das linhas ja esta sendo revisada.', 'DUPLICATE_REVIEW_ALREADY_DECIDED');
+  keys.forEach(key => duplicateReviewsInFlight.add(key));
+  try {
+    return withPreviewTransaction(token, actor, async (stored, client) => {
+      for (const selector of selectors) await performDuplicateReviewInTransaction(stored, client, selector, decisaoInput, null, actor);
+      refreshPreviewSummary(stored.preview);
+      await savePersistentPreview(stored, actor, client);
+      return stored.preview;
+    });
+  } finally { keys.forEach(key => duplicateReviewsInFlight.delete(key)); }
+}
+
 async function performDuplicateReview(token: string, linhaOriginal: string | number, decisaoInput: unknown, frotaId: string | null, actor: AuthenticatedRequestUser): Promise<ContabilPreview> {
   return withPreviewTransaction(token, actor, async (stored, client) => {
+    await performDuplicateReviewInTransaction(stored, client, linhaOriginal, decisaoInput, frotaId, actor);
+    refreshPreviewSummary(stored.preview);
+    await savePersistentPreview(stored, actor, client);
+    return stored.preview;
+  });
+}
+
+async function performDuplicateReviewInTransaction(stored: StoredPreview, client: import('pg').PoolClient, linhaOriginal: string | number, decisaoInput: unknown, frotaId: string | null, actor: AuthenticatedRequestUser): Promise<void> {
   const decisao = decisaoInput === 'APROVAR' || decisaoInput === 'DESCONSIDERAR' ? decisaoInput : null;
   if (!decisao) throw new ContabilidadeImportError(400, 'Escolha Incluir ou Desconsiderar para esta ocorrência.', 'INVALID_DUPLICATE_REVIEW_DECISION');
   if (stored.preview.confirmacao_bloqueada && (stored.preview.arquivo_ja_importado || stored.preview.historico_sem_periodo > 0)) throw new ContabilidadeImportError(409, 'A previa possui bloqueios gerais de confirmacao e nao pode ser liberada por revisao manual.', 'DUPLICATE_REVIEW_HAS_GLOBAL_BLOCK');
@@ -709,7 +744,7 @@ async function performDuplicateReview(token: string, linhaOriginal: string | num
   if (otherBlocks.length) throw new ContabilidadeImportError(409, 'A linha possui outros bloqueios impeditivos: ' + otherBlocks.map(block => block.mensagem).join(' '), otherBlocks[0]!.codigo, otherBlocks);
   const status = applyContabilSharedDecision(decisao);
   const destinoFrota = null;
-  await recordAudit({ actor, acao: 'EDITAR', modulo: 'IMPORTACOES_CONTABEIS', entidade: 'revisao_duplicidade_previa', entidadeId: token + ':' + linhaOriginal, dadosPosteriores: { decisao, status, frota_id: destinoFrota, arquivo_nome: stored.arquivoNome, hash_arquivo: stored.hash, linha_original: linhaOriginal, linhas_envolvidas: item.linhas_duplicadas, correspondencias_anteriores: currentCandidates.map(candidate => ({ id: candidate.id, arquivo: candidate.arquivo_nome, planilha: candidate.planilha_original, linha: candidate.linha_original, data_conta: candidate.data_conta, nota: candidate.nota_original, produto: candidate.produto_original, quantidade: candidate.quantidade, valor: candidate.valor_total })) } }, client);
+  await recordAudit({ actor, acao: 'EDITAR', modulo: 'IMPORTACOES_CONTABEIS', entidade: 'revisao_duplicidade_previa', entidadeId: stored.token + ':' + linhaOriginal, dadosPosteriores: { decisao, status, frota_id: destinoFrota, arquivo_nome: stored.arquivoNome, hash_arquivo: stored.hash, linha_original: linhaOriginal, linhas_envolvidas: item.linhas_duplicadas, correspondencias_anteriores: currentCandidates.map(candidate => ({ id: candidate.id, arquivo: candidate.arquivo_nome, planilha: candidate.planilha_original, linha: candidate.linha_original, data_conta: candidate.data_conta, nota: candidate.nota_original, produto: candidate.produto_original, quantidade: candidate.quantidade, valor: candidate.valor_total })) } }, client);
   item.duplicidade_revisada = true;
   item.decisao_duplicidade = status === 'DESCONSIDERADA' ? 'DESCONSIDERADA' : 'APROVADA';
   item.ids_correspondencias_revisadas = currentCandidateIds;
@@ -726,10 +761,6 @@ async function performDuplicateReview(token: string, linhaOriginal: string | num
     )
     .join(',') || null;
   item.bloqueios_decisao = manualDecisionBlocks({ ...item, duplicado_no_arquivo: false, duplicado_em_importacao_anterior: false, duplicidade_revisada: true });
-  refreshPreviewSummary(stored.preview);
-  await savePersistentPreview(stored, actor, client);
-  return stored.preview;
-  });
 }
 
 export async function decidirDespesaCompartilhada(token: string, linhaOriginal: string | number, decisao: ContabilDecision, frotaId?: string | null, actor?: AuthenticatedRequestUser): Promise<ContabilPreview> {
@@ -913,7 +944,7 @@ export async function getContabilidadeHistory(id: string): Promise<Record<string
   if (!imported) throw new ContabilidadeImportError(404, 'Importação contábil histórica não encontrada.');
   const itens = await listContabilidadeItems(id);
   const audits = (await pool.query(`SELECT id,username,role,acao,entidade,entidade_id,dados_anteriores,dados_posteriores,metadata,created_at FROM auditoria WHERE modulo='IMPORTACOES_CONTABEIS' AND entidade_id=$1 ORDER BY created_at ASC`, [id])).rows;
-  const decoratedImported = await decorateHistoryItems(itens as Array<Record<string, unknown>>);
+  const decoratedImported: Array<Record<string, any>> = (await decorateHistoryItems(itens as Array<Record<string, unknown>>)).map(item => ({ ...item, situacao_importacao: 'IMPORTADO' }));
   const importedPeriod = imported.periodo_inicio && imported.periodo_fim ? { inicio: imported.periodo_inicio, fim: imported.periodo_fim } : undefined;
   const progresso = { importados: imported.importados, prontos: imported.importados - imported.pendentes, pendentes: imported.pendentes, desconsiderados: 0, valor_importado: imported.valor_importado, valor_pronto: imported.valor_elegivel, valor_pendente: (Number(imported.valor_importado) - Number(imported.valor_elegivel)).toFixed(2) };
   return { tipo: 'IMPORTACAO', ...imported, usuario: imported.username, periodo: importedPeriod, status_label: imported.status, itens: decoratedImported, total: imported.total, desconsiderados: 0, valor_sem_custo: '0.00', valor_importado: imported.valor_importado, valor_elegivel: imported.valor_elegivel, progresso, decisoes: decoratedImported.filter(item => item.decisao_duplicidade || item.despesa_compartilhada_status === 'DESCONSIDERADA' || item.justificativa_revisao || item.motivo_decisao).map(item => ({ linha_original: item.linha_original, decisao_duplicidade: item.decisao_duplicidade, despesa_compartilhada_status: item.despesa_compartilhada_status, justificativa: item.justificativa_revisao, justificativa_automatica: item.motivo_decisao || null, frota_id: item.frota_id, frota_codigo: item.frota_codigo, obra_id: item.obra_id, obra_codigo: item.obra_codigo, obra_nome: item.obra_nome })), auditoria: audits };
@@ -931,7 +962,15 @@ async function decorateHistoryItems(items: Array<Record<string, unknown>>): Prom
   return items.map(item => {
     const fleet = typeof item.frota_id === 'string' ? fleetMap.get(item.frota_id) : undefined;
     const work = typeof item.obra_id === 'string' ? workMap.get(item.obra_id) : undefined;
-    return { ...item, frota_codigo: fleet?.codigo ?? null, frota_descricao: fleet?.descricao ?? null, obra_codigo: work?.codigo ?? null, obra_nome: work?.nome ?? null };
+    const original = item.dados_originais && typeof item.dados_originais === 'object' ? item.dados_originais as Record<string, unknown> : {};
+    return {
+      ...item,
+      fornecedor_original: typeof item.fornecedor_original === 'string' ? item.fornecedor_original : originalField(original, ['FORNECEDOR', 'RAZAO SOCIAL', 'NOME FORNECEDOR', 'EMITENTE']),
+      frota_codigo: fleet?.codigo ?? (typeof item.frota_codigo === 'string' ? item.frota_codigo : null),
+      frota_descricao: fleet?.descricao ?? (typeof item.frota_descricao === 'string' ? item.frota_descricao : null),
+      obra_codigo: work?.codigo ?? (typeof item.obra_codigo === 'string' ? item.obra_codigo : null),
+      obra_nome: work?.nome ?? (typeof item.obra_nome === 'string' ? item.obra_nome : null),
+    };
   });
 }
 

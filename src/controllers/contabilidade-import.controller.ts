@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { listContabilidadePreviews, getContabilidadePreview, cancelContabilidadePreview, analisarContabilidade, ContabilidadeImportError, confirmarContabilidade, decidirDespesaCompartilhada, revisarDuplicidadeContabil, revisarItemContabil, atribuirFrotaContabilidade, getContabilidadeImport, listContabilidadeImports, listContabilidadeItems, updateContabilidadeItem, listContabilidadeHistory, getContabilidadeHistory } from '../services/contabilidade-import.service.js';
+import { listContabilidadePreviews, getContabilidadePreview, cancelContabilidadePreview, analisarContabilidade, ContabilidadeImportError, confirmarContabilidade, decidirDespesaCompartilhada, revisarDuplicidadeContabil, revisarDuplicidadesContabil, revisarItemContabil, atribuirFrotaContabilidade, getContabilidadeImport, listContabilidadeImports, listContabilidadeItems, updateContabilidadeItem, listContabilidadeHistory, getContabilidadeHistory } from '../services/contabilidade-import.service.js';
 import { serializeContabilidadeError } from '../imports/contabilidade-error-response.js';
 import { confirmarContabilidadeProntos } from '../services/contabilidade-import.service.js';
 import { atribuirObraContabilidade } from '../services/contabilidade-import.service.js';
@@ -31,6 +31,15 @@ export async function update(request: Request, response: Response): Promise<void
 export async function decideShared(request: Request, response: Response): Promise<void> { try { const line = occurrenceSelector(request.params.linhaOriginal); const decision = request.body?.decisao; if (!['APROVAR', 'DESCONSIDERAR', 'AGUARDAR'].includes(decision)) throw new ContabilidadeImportError(400, 'Decisão inválida.'); const frotaId = typeof request.body?.frota_id === 'string' ? request.body.frota_id : null; response.json(await decidirDespesaCompartilhada(previewToken(request.params.id), line, decision, frotaId, request.authUser)); } catch (error) { sendError(response, error); } }
 
 export async function reviewDuplicate(request: Request, response: Response): Promise<void> { try { const line = occurrenceSelector(request.params.linhaOriginal); response.json(await revisarDuplicidadeContabil(previewToken(request.params.id), line, request.body?.decisao, typeof request.body?.frota_id === 'string' ? request.body.frota_id : null, request.authUser)); } catch (error) { sendError(response, error); } }
+
+export async function reviewDuplicatesBulk(request: Request, response: Response): Promise<void> {
+  try {
+    const values = request.body?.identificadores_ocorrencia ?? request.body?.linhas_originais;
+    if (!Array.isArray(values) || values.length === 0 || values.some((value: unknown) => typeof value === 'string' ? !/^aba-\d+-linha-\d+$/.test(value) : !Number.isInteger(value) || Number(value) < 1)) throw new ContabilidadeImportError(400, 'Informe identificadores de ocorrência válidos.');
+    const selectors = values as Array<string | number>;
+    response.json(await revisarDuplicidadesContabil(previewToken(request.params.id), [...new Set(selectors)], request.body?.decisao, request.authUser));
+  } catch (error) { sendError(response, error); }
+}
 
 export async function assignFleet(request: Request, response: Response): Promise<void> {
   try {

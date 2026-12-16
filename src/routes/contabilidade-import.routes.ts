@@ -19,6 +19,7 @@ contabilidadeImportRoutes.post('/previas/:id/cancelar', requireRole('ADMIN'), co
 contabilidadeImportRoutes.get('/:id', controller.get);
 contabilidadeImportRoutes.patch('/:id/itens/obra', requireRole('ADMIN','OPERADOR'), controller.assignWork);
 contabilidadeImportRoutes.patch('/:id/itens/frota', requireRole('ADMIN', 'OPERADOR'), controller.assignFleet);
+contabilidadeImportRoutes.patch('/:id/itens/revisar-duplicidades', requireRole('ADMIN'), controller.reviewDuplicatesBulk);
 contabilidadeImportRoutes.patch('/:id/itens/:itemId', controller.update);
 contabilidadeImportRoutes.patch('/:id/itens/:linhaOriginal/decisao', controller.decideShared);
 contabilidadeImportRoutes.patch('/:id/itens/:linhaOriginal/revisao', requireRole('ADMIN'), controller.reviewItem);

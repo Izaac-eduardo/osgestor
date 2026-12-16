@@ -80,10 +80,11 @@ export function renderMaintenancePdf(data: MaintenanceReportData, includeParts =
     const sectionHeading = (title: string, minimum = 90) => { ensureSpace(minimum + 6); doc.y += 6; doc.x = left; doc.fillColor('#244A64').font('Helvetica-Bold').fontSize(13).text(title, left, doc.y, { lineBreak: false }); doc.y += 30; };
 
     const tableRowHeight = (row: MaintenanceReportRow): number => Math.max(20, Math.ceil(String(row.descricao ?? row.produto_original ?? '').length / 55) * 11 + 8);
-    const drawTable = (columns: Column[], rows: MaintenanceReportRow[], options: { emphasizeLast?: boolean } = {}) => {
-      const drawHeader = () => { if (doc.y + 26 > bottom) newPage(); const y = doc.y; doc.save().fillColor('#244A64').rect(left, y, width, 22).fill(); let x = left; doc.fillColor('#FFF').font('Helvetica-Bold').fontSize(7); for (const column of columns) { doc.text(column.title, x + 3, y + 7, { width: column.width - 6, align: column.align ?? 'left', lineBreak: false }); x += column.width; } doc.restore(); doc.y = y + 24; };
+    const drawTable = (columns: Column[], rows: MaintenanceReportRow[], options: { emphasizeLast?: boolean; onPageBreak?: () => void } = {}) => {
+      const pageBreak = () => { options.onPageBreak?.(); if (!options.onPageBreak) newPage(); };
+      const drawHeader = () => { const firstRowHeight = rows[0] ? tableRowHeight(rows[0]) : 0; if (doc.y + 26 + firstRowHeight > bottom) pageBreak(); const y = doc.y; doc.save().fillColor('#244A64').rect(left, y, width, 22).fill(); let x = left; doc.fillColor('#FFF').font('Helvetica-Bold').fontSize(7); for (const column of columns) { doc.text(column.title, x + 3, y + 7, { width: column.width - 6, align: column.align ?? 'left', lineBreak: false }); x += column.width; } doc.restore(); doc.y = y + 24; };
       drawHeader();
-      rows.forEach((row, index) => { doc.font('Helvetica').fontSize(7); const height = Math.max(tableRowHeight(row), ...columns.map(column => doc.heightOfString(column.value(row), { width: column.width - 6, lineGap: 1 }) + 12)); if (doc.y + height > bottom) { newPage(); drawHeader(); } const y = doc.y; const emphasized = options.emphasizeLast === true && index === rows.length - 1; if (emphasized) doc.save().fillColor('#E8F0F4').rect(left, y, width, height).fill().restore(); else if (index % 2) doc.save().fillColor('#F3F6F8').rect(left, y, width, height).fill().restore(); let x = left; doc.fillColor('#263238').font(emphasized ? 'Helvetica-Bold' : 'Helvetica').fontSize(7); for (const column of columns) { doc.text(column.value(row), x + 3, y + 5, { width: column.width - 6, height: height - 5, align: column.align ?? 'left', lineGap: 1, ellipsis: true }); x += column.width; } doc.y = y + height; });
+      rows.forEach((row, index) => { doc.font('Helvetica').fontSize(7); const height = Math.max(tableRowHeight(row), ...columns.map(column => doc.heightOfString(column.value(row), { width: column.width - 6, lineGap: 1 }) + 12)); if (doc.y + height > bottom) { pageBreak(); drawHeader(); } const y = doc.y; const emphasized = options.emphasizeLast === true && index === rows.length - 1; if (emphasized) doc.save().fillColor('#E8F0F4').rect(left, y, width, height).fill().restore(); else if (index % 2) doc.save().fillColor('#F3F6F8').rect(left, y, width, height).fill().restore(); let x = left; doc.fillColor('#263238').font(emphasized ? 'Helvetica-Bold' : 'Helvetica').fontSize(7); for (const column of columns) { doc.text(column.value(row), x + 3, y + 5, { width: column.width - 6, height: height - 5, align: column.align ?? 'left', lineGap: 1, ellipsis: true }); x += column.width; } doc.y = y + height; });
     };
 
     const drawFleetSummary = (rows: MaintenanceReportRow[]) => {
@@ -102,6 +103,8 @@ export function renderMaintenancePdf(data: MaintenanceReportData, includeParts =
       for (const row of rows) { const key = `${String(row.frota ?? 'Frota n\u00e3o dispon\u00edvel')}\0${String(row.referencia ?? '')}`; groups.set(key, [...(groups.get(key) ?? []), row]); }
       const internalFilterText = `Per\u00edodo: ${date(data.filters.data_inicio)} a ${date(data.filters.data_fim)} | Frota: ${data.filters.despesas_compartilhadas ? 'Despesas compartilhadas' : data.filters.frota_label ?? data.filters.frota_codigo ?? data.filters.frota_id ?? 'Todas'} | Natureza: M\u00e3o de obra interna | Obra: ${data.filters.sem_obra ? 'Sem obra vinculada' : data.filters.obra_label ?? data.filters.obra_id ?? 'Todas as obras'}`;
       documentHeader('Relat\u00f3rio de m\u00e3o de obra interna', internalFilterText);
+      const newInternalPage = () => { newPage(); documentHeader('Relat\u00f3rio de m\u00e3o de obra interna', internalFilterText); };
+      const ensureInternalSpace = (height: number) => { if (doc.y + height > bottom) newInternalPage(); };
       if (rows.some(row => row.demonstrativo_ficticio === true)) { doc.font('Helvetica-Bold').fontSize(10).fillColor('#A33A2B').text('DEMONSTRATIVO \u2014 DADOS FICT\u00cdCIOS', { width }); doc.moveDown(.35); }
       doc.font('Helvetica').fontSize(8).fillColor('#607D8B').text('Valores informativos. A m\u00e3o de obra interna n\u00e3o comp\u00f5e o custo efetivo de manuten\u00e7\u00e3o.', { width }); doc.moveDown(.6);
       if (!groups.size) { doc.font('Helvetica-Oblique').fontSize(9).fillColor('#607D8B').text('Nenhum servi\u00e7o de m\u00e3o de obra interna encontrado para os filtros aplicados.', { width }); return; }
@@ -110,30 +113,62 @@ export function renderMaintenancePdf(data: MaintenanceReportData, includeParts =
       const minutesText = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? 'N\u00e3o dispon\u00edvel' : `${Math.floor(Number(value)/60)}h ${String(Number(value)%60).padStart(2,'0')}min`;
       const dateTime = (value: unknown) => { const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(value ?? '')); return match ? `${match[3]}/${match[2]}/${match[1]} ${match[4]}:${match[5]}` : 'N\u00e3o dispon\u00edvel'; };
       const serviceWidth = width - 20;
+      const validExecution = (run: Run) => run.status_horario === 'VALIDO' && run.duracao_minutos != null && Number.isFinite(Number(run.duracao_minutos));
+      const allExecutions = rows.flatMap(row => row.execucoes ?? []);
+      const totalMinutes = allExecutions.filter(validExecution).reduce((total, run) => total + Number(run.duracao_minutos), 0);
+      const employees = new Set(allExecutions.map(run => String(run.funcionario ?? '').trim()).filter(Boolean));
+      const incompleteExecutions = allExecutions.filter(run => !validExecution(run)).length;
+      const completeExecutions = allExecutions.length - incompleteExecutions;
+      ensureInternalSpace(112);
+      doc.fillColor('#263238').font('Helvetica-Bold').fontSize(11).text('Resumo da m\u00e3o de obra interna', left, doc.y, { width, lineBreak: false });
+      doc.y += 18;
+      const summary = [
+        `Per\u00edodo consultado: ${date(data.filters.data_inicio)} a ${date(data.filters.data_fim)}`,
+        `Valor total de refer\u00eancia: ${brl(data.totals.mao_obra_interna)}`,
+        `Horas trabalhadas registradas: ${minutesText(totalMinutes)}     Frotas: ${new Set(rows.map(row => String(row.frota ?? ''))).size}     O.S.: ${new Set(rows.map(row => String(row.referencia ?? ''))).size}`,
+        `Funcion\u00e1rios envolvidos: ${employees.size}     Execu\u00e7\u00f5es completas: ${completeExecutions}     Incompletas/inconsistentes: ${incompleteExecutions}`,
+      ];
+      doc.font('Helvetica').fontSize(8).fillColor('#263238');
+      for (const line of summary) { doc.text(line, left + 8, doc.y, { width: width - 16, lineBreak: false }); doc.y += 13; }
+      doc.y += 7;
       const drawTableHeader = () => {
-        ensureSpace(25); const y = doc.y; doc.save().fillColor('#E8F0F4').rect(left, y, width, 20).fill().restore();
+        ensureInternalSpace(25); const y = doc.y; doc.save().fillColor('#E8F0F4').rect(left, y, width, 20).fill().restore();
         const columns = [{ label: 'Executor', x: left + 8, w: width * .40 }, { label: 'In\u00edcio', x: left + width * .41, w: width * .19 }, { label: 'T\u00e9rmino', x: left + width * .61, w: width * .19 }, { label: 'Dura\u00e7\u00e3o', x: left + width * .81, w: width * .17 }];
         doc.fillColor('#244A64').font('Helvetica-Bold').fontSize(7.5); for (const c of columns) doc.text(c.label, c.x, y + 6, { width: c.w, lineBreak: false }); doc.y = y + 23;
       };
       const byFleet = new Map<string, number>();
       for (const row of rows) { const fleet = String(row.frota ?? 'Frota não disponível'); byFleet.set(fleet, (byFleet.get(fleet) ?? 0) + money(row.valor)); }
       const groupedEntries = [...groups.entries()].sort((a, b) => String(a[1][0]?.frota ?? '').localeCompare(String(b[1][0]?.frota ?? '')) || String(a[1][0]?.referencia ?? '').localeCompare(String(b[1][0]?.referencia ?? '')));
+      const runHeight = (run: Run) => Math.max(18, doc.heightOfString(missing(run.funcionario), { width: width * .39 }) + 8) + 2 + (run.status_horario && run.status_horario !== 'VALIDO' ? 10 : 0);
+      const continuationContext = (fleet: string, osNumber: string, serviceTitle?: string) => {
+        const y = doc.y;
+        doc.save().fillColor('#244A64').rect(left, y, width, 20).fill().restore();
+        doc.fillColor('#FFF').font('Helvetica-Bold').fontSize(8.5).text(`Frota ${fleet} | O.S. ${osNumber} — continuação`, left + 8, y + 6, { width: width - 16, lineBreak: false });
+        doc.y = y + 26;
+        if (serviceTitle) { doc.fillColor('#263238').font('Helvetica-Bold').fontSize(8.5).text(serviceTitle, left + 8, doc.y, { width: serviceWidth - 16 }); doc.y += 16; }
+      };
+      const continuationPage = (fleet: string, osNumber: string, serviceTitle?: string) => {
+        newInternalPage();
+        continuationContext(fleet, osNumber, serviceTitle);
+      };
       for (const [groupIndex, [groupKey, services]] of groupedEntries.entries()) {
         const [fleet = 'Frota n\u00e3o dispon\u00edvel', osNumber = 'N\u00e3o dispon\u00edvel'] = groupKey.split('\0'); const first = services[0]!;
         const allRuns = services.flatMap(service => service.execucoes ?? []);
         const validRuns = allRuns.filter(run => run.status_horario === 'VALIDO' && run.duracao_minutos != null);
         const workMinutes = validRuns.reduce((total, run) => total + Number(run.duracao_minutos), 0);
         const orderValue = services.reduce((total, row) => total + money(row.valor), 0);
+        const totalText = `Valor informativo: ${brl(orderValue)}     Horas de trabalho registradas: ${minutesText(workMinutes)}`;
+        doc.font('Helvetica-Bold').fontSize(8); const subtotalHeight = doc.heightOfString(totalText, { width: width - 16 }) + 14;
         const orderLabel = (continuation = false) => `Frota ${fleet} | O.S. ${osNumber}${continuation ? ' \u2014 continua\u00e7\u00e3o' : ''}`;
         const drawOrderHeading = (continuation = false) => {
           const label = orderLabel(continuation); doc.font('Helvetica-Bold').fontSize(10);
-          ensureSpace(68); const y = doc.y; doc.save().fillColor('#244A64').rect(left, y, width, 22).fill().restore();
+          ensureInternalSpace(68); const y = doc.y; doc.save().fillColor('#244A64').rect(left, y, width, 22).fill().restore();
           doc.fillColor('#FFF').font('Helvetica-Bold').fontSize(9).text(label, left + 8, y + 6, { width: width - 16, lineBreak: false }); doc.y = y + 27;
           doc.fillColor('#263238').font('Helvetica').fontSize(8);
           doc.text(`Obra: ${internalWork(first)}     Abertura: ${date(first.data)}     Fechamento: ${first.data_fechamento ? date(first.data_fechamento) : 'N\u00e3o dispon\u00edvel'}`, { width });
           doc.moveDown(.25);
           if (first.problema) {
-            const problem = `Problema / observa\u00e7\u00f5es: ${first.problema}`; const h = doc.heightOfString(problem, { width: width - 20 }) + 12; ensureSpace(h + 3);
+            const problem = `Problema / observa\u00e7\u00f5es: ${first.problema}`; const h = doc.heightOfString(problem, { width: width - 20 }) + 12; ensureInternalSpace(h + 3);
             const py = doc.y; doc.save().fillColor('#F3F6F8').rect(left, py, width, h).fill().restore();
             doc.fillColor('#263238').font('Helvetica').fontSize(8).text(problem, left + 10, py + 6, { width: width - 20 }); doc.y = py + h + 4;
           }
@@ -142,34 +177,56 @@ export function renderMaintenancePdf(data: MaintenanceReportData, includeParts =
         for (const [index, service] of services.entries()) {
           const serviceTitle = `${index + 1}. ${missing(service.descricao)}`;
           doc.font('Helvetica-Bold').fontSize(8.5); const sh = doc.heightOfString(serviceTitle, { width: serviceWidth - 95 }) + 8;
-          if (doc.y + sh + 26 > bottom) { newPage(); documentHeader('Relat\u00f3rio de m\u00e3o de obra interna'); drawOrderHeading(true); }
+          const runs = service.execucoes ?? [];
+          const firstExecutionHeight = runs[0] ? runHeight(runs[0]) : 20;
+          if (doc.y + sh + 30 + firstExecutionHeight > bottom) continuationPage(fleet, osNumber);
           const sy = doc.y; doc.fillColor('#263238').font('Helvetica-Bold').fontSize(8.5).text(serviceTitle, left + 8, sy, { width: serviceWidth - 100 });
           doc.fillColor('#244A64').font('Helvetica-Bold').fontSize(8.5).text(brl(service.valor), left + width - 100, sy, { width: 92, align: 'right', lineBreak: false });
           doc.y = sy + sh + 2; doc.save().strokeColor('#D8E0E5').lineWidth(.5).moveTo(left + 8, doc.y).lineTo(left + width - 8, doc.y).stroke().restore(); doc.y += 4;
-          const runs = service.execucoes ?? [];
-          if (!runs.length) { ensureSpace(20); doc.font('Helvetica-Oblique').fontSize(7.5).fillColor('#607D8B').text('Execu\u00e7\u00e3o n\u00e3o registrada', left + 12, doc.y, { width: width - 24 }); doc.y += 14; continue; }
+          if (!runs.length) { ensureInternalSpace(20); doc.font('Helvetica-Oblique').fontSize(7.5).fillColor('#607D8B').text('Execu\u00e7\u00e3o n\u00e3o registrada', left + 12, doc.y, { width: width - 24 }); doc.y += 14; continue; }
           drawTableHeader();
-          for (const run of runs) {
+          for (const [runIndex, run] of runs.entries()) {
             const executor = missing(run.funcionario); doc.font('Helvetica').fontSize(7.5);
             const rowHeight = Math.max(18, doc.heightOfString(executor, { width: width * .39 }) + 8);
-            if (doc.y + rowHeight > bottom) { newPage(); documentHeader('Relat\u00f3rio de m\u00e3o de obra interna'); drawOrderHeading(true); drawTableHeader(); }
+            const statusHeight = run.status_horario && run.status_horario !== 'VALIDO' ? 10 : 0;
+            const reserveLastSubtotal = index === services.length - 1 && runIndex === runs.length - 1 ? subtotalHeight + 10 : 0;
+            if (doc.y + rowHeight + 2 + statusHeight + reserveLastSubtotal > bottom) { continuationPage(fleet, osNumber, serviceTitle); drawTableHeader(); }
             const y = doc.y; const cols = [{ text: executor, x: left + 8, w: width * .40 }, { text: dateTime(run.inicio), x: left + width * .41, w: width * .19 }, { text: dateTime(run.fim), x: left + width * .61, w: width * .19 }, { text: minutesText(run.duracao_minutos), x: left + width * .81, w: width * .17 }];
             doc.fillColor('#263238').font('Helvetica').fontSize(7.5); for (const c of cols) doc.text(c.text, c.x, y + 4, { width: c.w, height: rowHeight - 4, ellipsis: true, lineBreak: false });
             doc.y = y + rowHeight; doc.save().strokeColor('#E6EBEE').lineWidth(.35).moveTo(left + 8, doc.y).lineTo(left + width - 8, doc.y).stroke().restore(); doc.y += 2;
             if (run.status_horario && run.status_horario !== 'VALIDO') { doc.font('Helvetica-Oblique').fontSize(7).fillColor('#8A5A12').text(`Hor\u00e1rio ${run.status_horario === 'INCOMPLETO' ? 'incompleto' : 'inconsistente'}`, left + 12, doc.y, { width: width - 24 }); doc.y += 10; }
           }
         }
-        const totalText = `Valor informativo: ${brl(orderValue)}     Horas de trabalho registradas: ${minutesText(workMinutes)}`;
-        doc.font('Helvetica-Bold').fontSize(8); const th = doc.heightOfString(totalText, { width: width - 16 }) + 14;
-        if (doc.y + th > bottom) { newPage(); documentHeader('Relat\u00f3rio de m\u00e3o de obra interna'); drawOrderHeading(true); }
-        doc.y += 5; doc.save().fillColor('#F3F6F8').rect(left, doc.y, width, th).fill().restore(); doc.fillColor('#244A64').font('Helvetica-Bold').fontSize(8).text(totalText, left + 8, doc.y + 7, { width: width - 16 }); doc.y += th + 10;
+        if (doc.y + subtotalHeight > bottom) continuationPage(fleet, osNumber, `${services.length}. ${missing(services.at(-1)?.descricao)}`);
+        doc.y += 5; doc.save().fillColor('#F3F6F8').rect(left, doc.y, width, subtotalHeight).fill().restore(); doc.fillColor('#244A64').font('Helvetica-Bold').fontSize(8).text(totalText, left + 8, doc.y + 7, { width: width - 16 }); doc.y += subtotalHeight + 10;
         const nextFleet = groupedEntries[groupIndex + 1]?.[1][0]?.frota;
         if (nextFleet !== first.frota) {
-          if (doc.y + 26 > bottom) { newPage(); documentHeader('Relat\u00f3rio de m\u00e3o de obra interna', internalFilterText); }
+          if (doc.y + 26 > bottom) newInternalPage();
           doc.save().fillColor('#E8F0F4').rect(left, doc.y, width, 22).fill().restore();
           doc.fillColor('#244A64').font('Helvetica-Bold').fontSize(8.5).text(`Total informativo da frota ${fleet}: ${brl(byFleet.get(fleet) ?? 0)}`, left + 8, doc.y + 6, { width: width - 16, lineBreak: false }); doc.y += 26;
         }
       }
+      const employeeSectionTitle = 'Consolidação por funcionário';
+      ensureInternalSpace(72);
+      sectionHeading(employeeSectionTitle, 72);
+      const employeeRows = new Map<string, { executions: number; minutes: number; values: number[] }>();
+      for (const service of rows) {
+        const names = [...new Set((service.execucoes ?? []).map(run => String(run.funcionario ?? '').trim()).filter(Boolean))];
+        for (const name of names) {
+          const entry = employeeRows.get(name) ?? { executions: 0, minutes: 0, values: [] };
+          const runs = (service.execucoes ?? []).filter(run => String(run.funcionario ?? '').trim() === name);
+          entry.executions += runs.length;
+          entry.minutes += runs.filter(validExecution).reduce((total, run) => total + Number(run.duracao_minutos), 0);
+          if (names.length === 1) entry.values.push(money(service.valor));
+          employeeRows.set(name, entry);
+        }
+      }
+      drawTable([
+        { title: 'Funcionário', width: 180, value: row => String(row.funcionario ?? '') },
+        { title: 'Execuções', width: 90, align: 'right', value: row => String(row.execucoes ?? 0) },
+        { title: 'Horas registradas', width: 130, align: 'right', value: row => String(row.horas ?? 'Não disponível') },
+        { title: 'Valor atribuído', width: 120, align: 'right', value: row => row.valor == null ? 'Não atribuível' : brl(row.valor) },
+      ], [...employeeRows.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([funcionario, value]) => ({ funcionario, execucoes: value.executions, horas: minutesText(value.minutes), valor: value.values.length ? value.values.reduce((total, item) => total + item, 0) : null })) as MaintenanceReportRow[], { onPageBreak: () => { newInternalPage(); sectionHeading(employeeSectionTitle, 72); } });
     };
     if ((data.filters.natureza ?? data.filters.categoria) === 'MAO_DE_OBRA_INTERNA') {
       renderInternalLabor();
