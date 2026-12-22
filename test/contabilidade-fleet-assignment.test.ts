@@ -111,7 +111,10 @@ test('falha no salvamento faz rollback integral da atribuição', async () => {
   }
   const recovered = await getContabilidadePreview(preview.token, admin)
   assert.equal(recovered.itens.find(item => item.linha_original === 2)?.frota_id, null)
-  assert.equal(recovered.itens.find(item => item.linha_original === 2)?.classificacao, 'PENDENTE')
+  // A atribuição operacional deve voltar ao estado anterior, mas a
+  // classificação financeira estruturada continua elegível após a
+  // reavaliação da prévia.
+  assert.equal(recovered.itens.find(item => item.linha_original === 2)?.classificacao, 'PECAS_EXTERNAS')
 })
 
 test('endpoint HTTP separa atribuição operacional de decisões ADMIN', async () => {

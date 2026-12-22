@@ -23,6 +23,6 @@ test('arquivo cont0611a1611 preserva as cinco ocorrencias de possivel duplicidad
 
 test('revisao resolvida nao libera bloqueios criticos nem duplicidades', () => {
   const base = { valor_total_invalido: false, combustivel_status: null, duplicado_em_importacao_anterior: false, duplicado_no_arquivo: false, duplicidade_revisada: false, revisao_status: 'RESOLVIDA' }
-  assert.equal(contabilPreviewBlocksConfirmation([base], 0), false); assert.equal(contabilPreviewBlocksConfirmation([{ ...base, duplicado_no_arquivo: true }], 0), true); assert.equal(contabilPreviewBlocksConfirmation([{ ...base, revisao_status: 'PENDENTE' }], 0), true)
+  assert.equal(contabilPreviewBlocksConfirmation([base], 0), false); assert.equal(contabilPreviewBlocksConfirmation([{ ...base, duplicado_no_arquivo: true }], 0), true); assert.equal(contabilPreviewBlocksConfirmation([{ ...base, revisao_status: 'PENDENTE' }], 0), false); assert.equal(contabilPreviewBlocksConfirmation([{ ...base, destinacao_revisao: 'PENDENTE' }], 0), true)
   assert.deepEqual(summarizeContabilPreviewItems([{ ...base, classificacao: 'PENDENTE', valor_total: 100, despesa_compartilhada_status: 'NAO_COMPARTILHADA', revisao_status: 'RESOLVIDA', destinacao_revisao: 'ESTOQUE_ALMOXARIFADO' }, { ...base, classificacao: 'PENDENTE', valor_total: 50, despesa_compartilhada_status: 'NAO_COMPARTILHADA', revisao_status: 'RESOLVIDA', destinacao_revisao: 'FORA_DO_ESCOPO' }]), { valorPendenteClassificacao: 0, valorCompartilhadoAguardando: 0, valorExcluidoEscopo: 50 })
 })

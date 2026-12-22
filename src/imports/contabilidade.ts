@@ -4,6 +4,7 @@ import { normalizeSearchText } from '../utils/text.js';
 import { normalizeExternalFleetIdentifier } from '../services/frota-identificadores.service.js';
 import { arlaPolicy } from './contabilidade-arla.js';
 import { normalizedAccountingSignature } from './contabilidade-normalized-signature.js';
+import { resolveContabilFinancialClassification } from './contabilidade-financeira.js';
 
 export const CONTABILIDADE_ORIGIN = 'CONTABILIDADE';
 export const CONTABILIDADE_INICIO_OPERACAO = '2026-11-01';
@@ -67,10 +68,7 @@ const date = (value: unknown): { original: string | null; iso: string | null } =
   const d = new Date(raw); return Number.isNaN(d.getTime()) ? { original: raw, iso: null } : { original: raw, iso: d.toISOString().slice(0, 10) };
 };
 const classify = (value: string | null): ContabilClassification => {
-  const v = normalizeSearchText(value ?? '');
-  if (v === 'CUSTO PECAS / OFICINA') return 'PECAS_EXTERNAS';
-  if (v === 'CUSTO SERVICOS') return 'SERVICOS_TERCEIRIZADOS';
-  return 'PENDENTE';
+  return resolveContabilFinancialClassification(value).classificacao ?? 'PENDENTE';
 };
 export function classifyContabilSpecialStatus(produto: string | null, subcentro: string | null, source?: { codigoProdutoOriginal?: string | null; produtoOriginal?: string | null; tipoMovimentacaoOriginal?: string | null; dataConta?: string | null }): { despesaCompartilhadaStatus: ContabilDespesaCompartilhadaStatus; combustivelStatus: ContabilCombustivelStatus } {
   const product = normalizeSearchText(produto ?? '').replace(/\s+/g, ' ').trim();

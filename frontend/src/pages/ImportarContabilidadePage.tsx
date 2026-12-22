@@ -42,7 +42,8 @@ const historySituationLabel = (item: Record<string, any>): string => item.situac
 const formatDateTime = (value: string): string => { const date = new Date(value); return Number.isNaN(date.getTime()) ? 'Não disponível' : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(date) }
 const workLabel = (id: string | null | undefined, projects: Project[]): string => { const project = projects.find(item => item.id === id); return project ? `${project.codigo} — ${project.nome}` : id || 'Sem obra vinculada' }
 
-const reviewOptions = [
+type ReviewOption = { label: string; natureza: string; destinacao: string; classificacao: string }
+const reviewOptions: ReadonlyArray<ReviewOption> = [
   { label: 'Peças e materiais', natureza: 'PECAS_MATERIAIS_MANUTENCAO', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
   { label: 'Pneus', natureza: 'PNEUS', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
   { label: 'Óleos e lubrificantes', natureza: 'OLEOS_LUBRIFICANTES', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
@@ -52,7 +53,11 @@ const reviewOptions = [
   { label: 'Serviço terceirizado', natureza: 'SERVICOS_TERCEIRIZADOS', destinacao: 'NAO_APLICAVEL', classificacao: 'SERVICOS_TERCEIRIZADOS' },
   { label: 'Estoque / almoxarifado', natureza: 'ESTOQUE_ALMOXARIFADO', destinacao: 'ESTOQUE_ALMOXARIFADO', classificacao: 'PENDENTE' },
   { label: 'Fora do escopo', natureza: 'FORA_ESCOPO', destinacao: 'FORA_DO_ESCOPO', classificacao: 'PENDENTE' }
-] as const
+]
+const financialReviewOptions: ReadonlyArray<ReviewOption> = [
+  { label: 'Categoria financeira: peças e materiais', natureza: 'PENDENTE', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
+  { label: 'Categoria financeira: serviço terceirizado', natureza: 'SERVICOS_TERCEIRIZADOS', destinacao: 'NAO_APLICAVEL', classificacao: 'SERVICOS_TERCEIRIZADOS' }
+]
 
 const openReviewDialog = (message: string, title: string, prompt = false): Promise<boolean | string | null> => new Promise(resolve => {
   const backdrop = document.createElement('div'); backdrop.className = 'accounting-dialog-backdrop'
@@ -350,8 +355,9 @@ export function ImportarContabilidadePage() {
     {preview && <section className="maintenance-panel"><header><h2>Prévia — {preview.arquivo_nome}</h2><button type="button" className="button" disabled={busy} onClick={() => void leaveDraft()}>Salvar e sair</button>{(readyCount > 0 || canCloseWithoutCost) && <button type="button" className="button button--primary" disabled={busy || preview.encerrada || preview.arquivo_ja_importado} onClick={() => void confirm()}>{canCloseWithoutCost ? 'Encerrar revisão sem custo' : 'Importar lançamentos prontos'}</button>}</header><p>Competência informada: {formatDate(preview.periodo.inicio)} a {formatDate(preview.periodo.fim)}. Datas no arquivo: {formatDate(preview.intervalo_observado.inicio)} a {formatDate(preview.intervalo_observado.fim)}.</p><p>Pendentes: {preview.pendentes} · Total elegível: {formatCurrency(Number(preview.total_elegivel))}</p><p>Classificação pendente: {formatCurrency(Number(preview.valor_pendente_classificacao))} · Compartilhadas aguardando: {formatCurrency(Number(preview.valor_compartilhado_aguardando))} · Fora do escopo: {formatCurrency(Number(preview.valor_excluido_escopo))}</p><p>Compartilhadas: {preview.compartilhadas_aguardando} aguardando · {preview.compartilhadas_aprovadas} aprovadas · {preview.compartilhadas_desconsideradas} desconsideradas</p>{preview.confirmacao_bloqueada && <p className="maintenance-warning">Há pendências individuais. Os lançamentos prontos podem ser importados separadamente.</p>}{preview.arquivo_ja_importado && <p className="maintenance-warning">Este arquivo já consta no histórico; a confirmação está bloqueada.</p>}{preview.historico_sem_periodo > 0 && <p className="maintenance-warning">Há {preview.historico_sem_periodo} importação(ões) anterior(es) sem período contábil.</p>}{preview.fora_periodo > 0 && <p className="maintenance-warning">{preview.fora_periodo} lançamento(s) têm Data Conta ausente ou fora do intervalo informado.</p>}
       {critical.length > 0 && <section aria-labelledby="accounting-critical-title"><h3 id="accounting-critical-title">Inconsistências críticas ({critical.length})</h3><p>A confirmação permanece bloqueada até que os controles administrativos ou financeiros aplicáveis sejam resolvidos.</p><div className="maintenance-table-wrap"><table><thead><tr><th>Aba / linha</th><th>Produto</th><th>Subcentro</th><th>Motivo</th><th>Ações</th></tr></thead><tbody>{critical.map(item => {
         const duplicateInfo = item as PreviewItem & { nota_original?: string | null; controle_original?: string | null; quantidade?: number | null; correspondencias_anteriores?: Array<{ id: string; arquivo_nome: string; planilha_original: string; linha_original: number; data_conta: string | null; nota_original: string | null; produto_original: string | null; quantidade: string | null; valor_total: string | null }> }
+        const availableReviewOptions = item.natureza_revisao === 'PENDENTE' ? financialReviewOptions : reviewOptions
         const choice = reviewChoices[occurrenceKey(item)]
-        const selected = reviewOptions.find(option =>
+        const selected = availableReviewOptions.find(option =>
           option.natureza === choice?.natureza &&
           option.destinacao === choice?.destinacao &&
           option.classificacao === choice?.classificacao
@@ -381,10 +387,10 @@ export function ImportarContabilidadePage() {
             {isAdmin && item.incompatibilidade_regra_arla32?.status === 'PENDENTE' && item.politica_arla32 === 'TRANSFERENCIA' ? <button type="button" className="button button--primary" disabled={busy} onClick={() => void reviewClassification(item, 'FORA_ESCOPO', 'FORA_DO_ESCOPO', 'PENDENTE')}>Desconsiderar transferência</button> : isAdmin && !blocked ? <>
               <select
                 aria-label={`Classificação da linha ${item.linha_original}`}
-                value={selected ? reviewOptions.indexOf(selected).toString() : ''}
+                value={selected ? availableReviewOptions.indexOf(selected).toString() : ''}
                 disabled={busy}
                 onChange={event => {
-                  const option = reviewOptions[Number(event.target.value)]
+                  const option = availableReviewOptions[Number(event.target.value)]
                   if (option) updateReviewChoice(item, {
                     natureza: option.natureza,
                     destinacao: option.destinacao,
@@ -393,7 +399,7 @@ export function ImportarContabilidadePage() {
                 }}
               >
                 <option value="">Selecione a classificação</option>
-                {reviewOptions.map((option, index) =>
+                {availableReviewOptions.map((option, index) =>
                   <option key={option.natureza} value={index}>{option.label}</option>
                 )}
               </select>

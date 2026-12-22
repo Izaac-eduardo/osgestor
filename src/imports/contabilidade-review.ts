@@ -1,6 +1,7 @@
 import { getAccountingMaintenanceExclusionReason } from '../services/maintenance-accounting-eligibility.js'
 import { normalizeSearchText } from '../utils/text.js'
 import { arlaPolicy, type ArlaSource } from './contabilidade-arla.js'
+import { resolveContabilFinancialClassification } from './contabilidade-financeira.js'
 
 export const contabilReviewNatures = ['PECAS_MATERIAIS_MANUTENCAO', 'SERVICOS_TERCEIRIZADOS', 'PNEUS', 'OLEOS_LUBRIFICANTES', 'MATERIAIS_ELETRICOS', 'FERRAGENS_PARAFUSOS', 'USO_E_CONSUMO', 'ESTOQUE_ALMOXARIFADO', 'FORA_ESCOPO', 'PENDENTE'] as const
 export type ContabilReviewNature = typeof contabilReviewNatures[number]
@@ -27,7 +28,9 @@ export function suggestContabilReview(product: string | null, plan: string | nul
   const p = normalize(product); const c = normalize(plan); const exclusion = getAccountingMaintenanceExclusionReason(product)
   if (exclusion || /^(?:OLEO DIESEL|GASOLINA|ETANOL)(?:\s|$)/.test(p)) return { natureza: 'FORA_ESCOPO', destinacao: 'FORA_DO_ESCOPO', classificacao: 'PENDENTE', confianca: 'ALTA', motivo: exclusion ? `Exclusão contábil: ${exclusion}.` : 'Combustível fora do custo de manutenção.' }
   if (stockWords.test(`${p} ${normalize(subcentro)}`)) return { natureza: 'ESTOQUE_ALMOXARIFADO', destinacao: 'ESTOQUE_ALMOXARIFADO', classificacao: 'PENDENTE', confianca: 'ALTA', motivo: 'Descrição ou destinação indica estoque/almoxarifado.' }
-  if (c === 'CUSTO SERVICOS') return { natureza: 'SERVICOS_TERCEIRIZADOS', destinacao: 'NAO_APLICAVEL', classificacao: 'SERVICOS_TERCEIRIZADOS', confianca: 'ALTA', motivo: 'Plano de contas reconhecido como serviço terceirizado.' }
+  const structuredClassification = resolveContabilFinancialClassification(plan, source?.tipoMovimentacaoOriginal)
+  if (structuredClassification.classificacao === 'SERVICOS_TERCEIRIZADOS') return { natureza: 'SERVICOS_TERCEIRIZADOS', destinacao: 'NAO_APLICAVEL', classificacao: 'SERVICOS_TERCEIRIZADOS', confianca: 'ALTA', motivo: structuredClassification.motivo }
+  if (structuredClassification.classificacao === 'PECAS_EXTERNAS' && (c === 'CUSTO PECAS OFICINA' || c === 'CUSTO PNEUS' || c === 'CUSTO MATERIAIS ELETRICOS' || c === 'CUSTO FERRAGEM' || c === 'CUSTO PARAFUSOS PORCAS ARRUELAS' || c === 'CUSTO USO E CONSUMO')) return directMaterial('PECAS_MATERIAIS_MANUTENCAO', subcentro, structuredClassification.motivo, 'ALTA', fleetResolved)
   if (c === 'CUSTO PNEUS' || /\bPNEU(?:S)?\b/.test(p)) return directMaterial('PNEUS', subcentro, 'Produto/plano indica pneu.', 'ALTA', fleetResolved)
   if (/\b(?:FILTRO|BOMBA|SENSOR|REPARO|REPARACAO|MANUTENCAO|CONSERTO|KIT REPARO|PECA)\b/.test(p)) return directMaterial('PECAS_MATERIAIS_MANUTENCAO', subcentro, 'Produto indica componente ou reparo de manutenção.', 'ALTA', fleetResolved)
   if (/\b(?:OLEO|LUBRIFICANTE|GRAXA)\b/.test(p) || (c === 'CUSTO COMBUSTIVEIS LUBRIFICANTES' && /\b(?:MOTOR|HIDRAULICO|TRANSMISSAO|DIFERENCIAL|85W140|GRAXA)\b/.test(p))) return directMaterial('OLEOS_LUBRIFICANTES', subcentro, 'Produto indica óleo ou lubrificante.', 'ALTA', fleetResolved)
