@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -6,7 +7,7 @@ import { pool } from '../src/config/database.js';
 import { reclassifyProdutoAsServico } from '../src/services/ordens-servico-reclassificacao.service.js';
 import { loadExistingOsUsing, buildOsUpdateDiff } from '../src/services/sincronizacao-os.service.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_teste_fase051', 'este teste exige DB_NAME=oficina_teste_fase051');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'este teste exige o banco descartável do runner test:backende_fase051');
 
 const actor = { id: null, username: 'teste.reclassificacao', email: 'teste@example.invalid', role: 'ADMIN', status: 'ATIVO', must_change_password: false, sessionId: 'teste', tokenHash: 'teste' } as never;
 const orderIds: string[] = [];
@@ -16,7 +17,7 @@ const importIds: string[] = [];
 
 async function fixture(options: { withLink: boolean; withEquivalent: boolean; equivalentClassification?: 'TERCEIRO' | 'INTERNO' | 'INDETERMINADO' }) {
   const databaseCheck = await pool.query<{ current_database: string }>('SELECT current_database()');
-  assert.equal(databaseCheck.rows[0]?.current_database, 'oficina_teste_fase051', 'a escrita de teste exige o banco isolado autorizado');
+  assert.equal(databaseCheck.rows[0]?.current_database, getTestDatabaseName(), 'a escrita de teste exige o banco isolado autorizado');
   const obra = (await pool.query<{ id: string }>(`SELECT id FROM obras WHERE codigo='TEST-OBRA-001' LIMIT 1`)).rows[0];
   const fleet = (await pool.query<{ id: string; prefixo_frota_id: string }>('SELECT id,prefixo_frota_id FROM frotas ORDER BY codigo LIMIT 1')).rows[0];
   assert.ok(obra && fleet);

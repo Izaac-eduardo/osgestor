@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +9,7 @@ import { hashPassword } from '../src/services/password.service.js';
 import { analyzePoliFrota, cancelImportacao, confirmImportSafe, markSubstitution, removeSubstitution, resolveItem, type PreviewItem } from '../src/services/abastecimentos-import.service.js';
 import type { AuthenticatedRequestUser } from '../src/types/auth.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'estes testes exigem DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'estes testes exigem DB_NAME=oficina_test');
 
 const prefix = `m5714b2_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
 let actor: AuthenticatedRequestUser;
@@ -38,7 +39,7 @@ async function savePreview(items: PreviewItem[]): Promise<{ id: string; itemIds:
 
 before(async () => {
   const database = await pool.query<{ current_database: string }>('SELECT current_database()');
-  assert.equal(database.rows[0]?.current_database, 'oficina_test');
+  assert.equal(database.rows[0]?.current_database, getTestDatabaseName());
   const passwordHash = await hashPassword('Senha de teste PoliFrota 2026!');
   const row = (await pool.query<{ id: string }>('INSERT INTO usuarios(username,email,password_hash,role,status,must_change_password) VALUES($1,$2,$3,\'ADMIN\',\'ATIVO\',FALSE) RETURNING id', [prefix, `${prefix}@example.invalid`, passwordHash])).rows[0]!;
   actor = { id: row.id, username: prefix, email: `${prefix}@example.invalid`, role: 'ADMIN', status: 'ATIVO', must_change_password: false, sessionId: randomUUID(), tokenHash: 'test-token' };

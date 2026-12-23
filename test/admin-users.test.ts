@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -5,9 +6,9 @@ import test, { after, before } from 'node:test';
 import type { Server } from 'node:http';
 import { app } from '../src/app.js';
 import { pool } from '../src/config/database.js';
-import { bootstrapAdmin } from '../src/services/admin-users.service.js';
+import { bootstrapFirstAdmin } from '../src/services/admin-users.service.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'estes testes exigem DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'estes testes exigem DB_NAME=oficina_test');
 const prefix = `m561_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
 const password = 'Senha fictícia M561 2026!';
 const origins = { allowed: 'http://localhost:5173' };
@@ -16,10 +17,10 @@ let server: Server; let base = '';
 async function request(path: string, init?: RequestInit): Promise<Response> { return fetch(`${base}${path}`, init); }
 async function login(username: string, pass = password): Promise<string> { const response = await request('/auth/login', { method: 'POST', headers: { 'content-type': 'application/json', origin: origins.allowed }, body: JSON.stringify({ username, password: pass }) }); assert.equal(response.status, 200); return (response.headers.get('set-cookie') ?? '').split(';', 1)[0]!; }
 
-before(async () => { const db = await pool.query<{ current_database: string }>('SELECT current_database()'); assert.equal(db.rows[0]?.current_database, 'oficina_test'); await pool.query('DELETE FROM sessoes WHERE usuario_id IN (SELECT id FROM usuarios WHERE username LIKE $1)', [`${prefix}%`]); await pool.query('DELETE FROM usuarios WHERE username LIKE $1', [`${prefix}%`]); server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve)); const address = server.address(); if (!address || typeof address === 'string') throw new Error('Servidor não iniciou.'); base = `http://127.0.0.1:${address.port}`; });
+before(async () => { const db = await pool.query<{ current_database: string }>('SELECT current_database()'); assert.equal(db.rows[0]?.current_database, getTestDatabaseName()); await pool.query('DELETE FROM sessoes WHERE usuario_id IN (SELECT id FROM usuarios WHERE username LIKE $1)', [`${prefix}%`]); await pool.query('DELETE FROM usuarios WHERE username LIKE $1', [`${prefix}%`]); server = app.listen(0); await new Promise<void>(resolve => server.once('listening', resolve)); const address = server.address(); if (!address || typeof address === 'string') throw new Error('Servidor não iniciou.'); base = `http://127.0.0.1:${address.port}`; });
 
 test('bootstrap concorrente cria apenas um ADMIN e endpoints administrativos protegem contas', async () => {
-  const attempts = await Promise.allSettled([1, 2].map(index => bootstrapAdmin({ username: `${prefix}admin${index}`, email: `${prefix}${index}@example.invalid`, password })));
+  const attempts = await Promise.allSettled([1, 2].map(index => bootstrapFirstAdmin({ username: `${prefix}admin${index}`, email: `${prefix}${index}@example.invalid`, password }, getTestDatabaseName())));
   assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
   assert.equal(attempts.filter(result => result.status === 'rejected').length, 1);
   const admin = attempts.find(result => result.status === 'fulfilled')!.value;

@@ -40,3 +40,65 @@ test('confirmação não ignora alteração de produto', () => {
   assert.equal(diff.estado, 'REQUER_REVISAO');
   assert.ok(diff.divergencias.includes('PRODUTO_ALTERADO'));
 });
+
+test('aceita mudança de INTERNA para MATERIAL em OS finalizada e vazia', () => {
+  const osAtual = current({
+    natureza: 'INTERNA',
+    status: 'FINALIZADA',
+    produtos: [],
+    servicos: [],
+    execucoes: [],
+  });
+  const osImportada = parsed({
+    natureza: 'MATERIAL',
+    status: 'FINALIZADA',
+    statusOriginal: 'FINALIZADA',
+    itens: [],
+    execucoes: [],
+  });
+
+  const diff = buildOsUpdateDiff(osImportada, osAtual);
+  assert.ok(!diff.divergencias.includes('NATUREZA_SEM_EVIDENCIA_FORTE'));
+});
+
+test('não aceita mudança automática para MATERIAL com descrição de serviço', () => {
+  const osAtual = current({
+    natureza: 'INTERNA',
+    status: 'FINALIZADA',
+    problema: 'TROCAR FILTRO',
+    produtos: [],
+    servicos: [],
+    execucoes: [],
+  });
+  const osImportada = parsed({
+    natureza: 'MATERIAL',
+    problema: 'TROCAR FILTRO',
+    status: 'FINALIZADA',
+    statusOriginal: 'FINALIZADA',
+    itens: [],
+    execucoes: [],
+  });
+
+  const diff = buildOsUpdateDiff(osImportada, osAtual);
+  assert.ok(diff.divergencias.includes('NATUREZA_SEM_EVIDENCIA_FORTE'));
+});
+
+test('não aceita mudança automática para MATERIAL em OS aberta e vazia', () => {
+  const osAtual = current({
+    natureza: 'INTERNA',
+    status: 'ABERTA',
+    produtos: [],
+    servicos: [],
+    execucoes: [],
+  });
+  const osImportada = parsed({
+    natureza: 'MATERIAL',
+    status: 'ABERTA',
+    statusOriginal: 'ABERTA',
+    itens: [],
+    execucoes: [],
+  });
+
+  const diff = buildOsUpdateDiff(osImportada, osAtual);
+  assert.ok(diff.divergencias.includes('NATUREZA_SEM_EVIDENCIA_FORTE'));
+});

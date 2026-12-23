@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import { registerFrotaDiretaAbastecimento } from '../src/services/abastecimentos
 import { testCatalog } from './support/fixtures.js';
 import type { AuthenticatedRequestUser } from '../src/types/auth.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_teste_fase051');
+assert.equal(process.env.DB_NAME, getTestDatabaseName());
 
 const password = 'Senha exclusao HTTP 2026!';
 

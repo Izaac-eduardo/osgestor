@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -6,7 +7,7 @@ import { createAbastecimentoBico, listAbastecimentoBicos, updateAbastecimentoBic
 import { listAbastecimentosHistorico, listAbastecimentosHistoricoBicos } from '../src/services/abastecimentos-historico.service.js';
 
 test('CRUD de bicos exige ponto/produto válidos e integra o filtro do histórico', async () => {
-  assert.equal((await pool.query<{ current_database: string }>('SELECT current_database()')).rows[0]?.current_database, 'oficina_test');
+  assert.equal((await pool.query<{ current_database: string }>('SELECT current_database()')).rows[0]?.current_database, getTestDatabaseName());
   const suffix = Date.now().toString();
   const point = (await pool.query("INSERT INTO abastecimento_pontos(codigo,nome,tipo) VALUES($1,$2,'OUTRO') RETURNING id", [`TEST-BICO-P-${suffix}`, 'Ponto de teste de bicos'])).rows[0].id as string;
   const product = (await pool.query("SELECT id FROM abastecimento_produtos WHERE status='ATIVO' ORDER BY codigo LIMIT 1")).rows[0].id as string;

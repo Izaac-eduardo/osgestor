@@ -16,6 +16,9 @@ import { requireMutationOrigin } from '../middleware/origin-protection.js';
 import { requirePasswordChangeComplete } from '../middleware/authorization.js';
 import { adminUsersRoutes } from './admin-users.routes.js';
 import { auditRoutes } from './audit.routes.js';
+import { contabilidadeImportRoutes } from './contabilidade-import.routes.js';
+import { manutencaoFinanceiraRoutes } from './manutencao-financeira.routes.js';
+import { lotacaoRoutes } from './lotacao.routes.js';
 
 export const routes = Router();
 routes.use('/auth', authRoutes);
@@ -33,11 +36,14 @@ routes.use('/funcionarios', funcionariosRoutes);
 routes.use('/ordens-servico', ordensServicoRoutes);
 routes.use('/prefixos-frota', prefixosFrotaRoutes);
 routes.use('/frotas', frotasRoutes);
+routes.use('/lotacoes', lotacaoRoutes);
 routes.use('/relatorios', relatoriosRoutes);
 routes.get('/dashboard/resumo', dashboardController);
 routes.use('/importacoes-os', importacoesOsRoutes);
 routes.use('/abastecimento', abastecimentoRoutes);
 routes.use('/abastecimento/importacoes', abastecimentosImportRoutes);
+routes.use('/contabilidade/importacoes', contabilidadeImportRoutes);
+routes.use('/manutencao-financeira', manutencaoFinanceiraRoutes);
 
 routes.get('/health', (_request, response) => {
   response.status(200).json({ status: 'ok', message: 'API OSGestor está funcionando.' });

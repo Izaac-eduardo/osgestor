@@ -215,7 +215,7 @@ const abastecimentoWhere = (
   if (filters.busca?.trim()) {
     const search = bind(`%${filters.busca.trim()}%`);
     conditions.push(
-      `(a.identificacao_original ILIKE ${search} OR a.placa_original ILIKE ${search} OR a.frota_original ILIKE ${search} OR f.codigo ILIKE ${search} OR f.placa ILIKE ${search} OR t.nome ILIKE ${search} OR d.codigo ILIKE ${search} OR d.nome ILIKE ${search} OR EXISTS (SELECT 1 FROM abastecimento_terceiro_identificacoes ti WHERE ti.terceiro_id=a.terceiro_id AND ti.status='ATIVO' AND ti.identificacao ILIKE ${search}))`,
+      `(a.identificacao_original ILIKE ${search} OR a.placa_original ILIKE ${search} OR a.frota_original ILIKE ${search} OR f.codigo ILIKE ${search} OR f.placa ILIKE ${search} OR t.nome ILIKE ${search} OR d.codigo ILIKE ${search} OR d.nome ILIKE ${search} OR EXISTS (SELECT 1 FROM abastecimento_terceiro_identificacoes ti WHERE ti.terceiro_id=a.terceiro_id AND ti.status='ATIVO' AND ti.identificacao ILIKE ${search}) OR EXISTS (SELECT 1 FROM abastecimento_frotas_terceiras ft WHERE ft.terceiro_id=a.terceiro_id AND ft.status='ATIVO' AND ft.identificacao ILIKE ${search}))`,
     );
   }
   return conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";

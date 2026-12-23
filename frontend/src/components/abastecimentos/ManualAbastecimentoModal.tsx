@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { LoaderCircle, X } from 'lucide-react'
-import { createAbastecimentoManual, getPontoBicos, getPontos, getTerceiroIdentificacoes } from '../../services/abastecimentos'
+import { createAbastecimentoManual, getPontoBicos, getPontos, getTerceiroIdentificacoes, listarFrotasTerceiras } from '../../services/abastecimentos'
 import type { AbastecimentoBico, AbastecimentoProduto, DestinacaoEspecial, DestinatarioTipo, PontoOperacional, Terceiro } from '../../types/abastecimentos'
 import type { Fleet } from '../../types/fleets'
 import type { Project } from '../../types/projects'
@@ -22,7 +22,7 @@ export function ManualAbastecimentoModal({ projects, fleets, thirds, specials, p
   const set = (key: keyof Form, value: string) => setForm(current => ({ ...current, [key]: value }))
   useEffect(() => { void getPontos({ status: 'ATIVO' }).then(setPoints).catch(() => setPoints([])) }, [])
   useEffect(() => { if (!form.ponto_id) { setBicos([]); return } void getPontoBicos(form.ponto_id, { status: 'ATIVO' }).then(setBicos).catch(() => setBicos([])) }, [form.ponto_id])
-  useEffect(() => { if (!form.terceiro_id) { setIdentifications([]); return } void getTerceiroIdentificacoes(form.terceiro_id).then(setIdentifications).catch(() => setIdentifications([])) }, [form.terceiro_id])
+  useEffect(() => { if (!form.terceiro_id) { setIdentifications([]); return } let active = true; void Promise.all([getTerceiroIdentificacoes(form.terceiro_id), listarFrotasTerceiras({ terceiro_id: form.terceiro_id, status: 'ATIVO' })]).then(([identities, vehicles]) => { if (!active) return; const unique = new Map<string, {id:string;identificacao:string;status:string}>(); for (const item of [...identities.filter(i => i.status === 'ATIVO'), ...vehicles]) { const key = item.identificacao.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!unique.has(key)) unique.set(key, item); } setIdentifications([...unique.values()]); }).catch(() => { if (active) setIdentifications([]) }); return () => { active = false } }, [form.terceiro_id])
   const changeType = (value: DestinatarioTipo) => setForm(current => ({ ...current, tipo_destinatario: value, frota_id: '', terceiro_id: '', destinacao_especial_id: '', identificacao: '' }))
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setValidation(null); onError(null)

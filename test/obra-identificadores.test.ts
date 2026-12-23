@@ -1,6 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { resolve as resolvePreview } from '../src/controllers/importacoes-os.controller.js';
 import { matchPreview, type ParsedOs } from '../src/imports/poli-os.js';
 import { pool } from '../src/config/database.js';
@@ -57,7 +58,8 @@ test('resolução explícita da prévia não cria alias global e permanece limit
     `SELECT id,codigo,nome FROM obras WHERE codigo=$1`, [obraCodes[0]],
   )).rows[0]!;
   const token = randomUUID();
-  const numeroOs = 990001101;
+  const numeroOs = Number(8_000_000_000n + BigInt(`0x${token.slice(0, 8)}`) % 1_000_000_000n);
+  const hashArquivo = createHash('sha256').update(token).digest('hex');
   const item: ParsedOs = {
     numeroOs,
     data: '2026-10-01',
@@ -76,7 +78,8 @@ test('resolução explícita da prévia não cria alias global e permanece limit
     origem: 'l4-alias-test.xlsx',
   };
   try {
-    await pool.query('INSERT INTO importacoes_os(id,arquivo_nome,expires_at) VALUES($1,$2,now()+interval \'1 hour\')', [token, 'l4-alias-test.xlsx']);
+    await pool.query(`INSERT INTO importacoes_os(id,arquivo_nome,origem_sistema,hash_arquivo,tamanho_arquivo,tipo_importacao,expires_at)
+      VALUES($1,$2,'POLI',$3,0,'DIARIA',now()+interval '1 hour')`, [token, 'l4-alias-test.xlsx', hashArquivo]);
     await pool.query('INSERT INTO importacoes_os_itens(importacao_id,numero_os,payload_json,status_preview,pendencias_json) VALUES($1,$2,$3,$4,$5)', [token, numeroOs, JSON.stringify(item), item.statusPreview, JSON.stringify(item.pendencias)]);
     const response = responseCapture();
     await resolvePreview({ params: { token, numeroOs: String(numeroOs) }, body: { obraId: obra.id, decisao: 'APROVAR' } } as never, response as never);
@@ -89,6 +92,8 @@ test('resolução explícita da prévia não cria alias global e permanece limit
     assert.equal(next.obraId, undefined);
     assert.equal(next.pendencias.includes('OBRA_PENDENTE'), true);
   } finally {
+    await pool.query('DELETE FROM importacoes_os_resolucoes_manuais WHERE origem_sistema=\'POLI\' AND hash_arquivo=$1', [hashArquivo]);
+    await pool.query('DELETE FROM auditoria WHERE metadata->>\'importacao_id\'=$1', [token]);
     await pool.query('DELETE FROM importacoes_os WHERE id=$1', [token]);
     await pool.query('DELETE FROM obra_identificadores_externos WHERE identificador_normalizado = ANY($1::text[])', [identifiers.map(normalizeExternalObraIdentifier)]);
   }

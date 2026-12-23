@@ -13,6 +13,9 @@ test/
 database/imports/
 database/tests/
 /scripts/*
+!/scripts/deploy-migration.ts
+!/scripts/aliases-lotacao-autorizados.ts
+!/scripts/provisionar-aliases-lotacao.ts
 !/scripts/docker-migrate.ts
 !/scripts/docker-bootstrap-admin.ts
 !/scripts/docker-migrate-038-restore.ts

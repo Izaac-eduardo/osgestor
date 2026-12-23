@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { app } from '../src/app.js';
 import { pool } from '../src/config/database.js';
+import type { Server } from 'node:http';
+import { authenticateHttpFixture, httpHeaders } from './helpers/http-auth.js';
 
 type Json = Record<string, any> | any[];
+after(async () => { await pool.end(); });
+let authorizedHeaders: Record<string, string> = {};
 
 const request = async (base: string, path: string, init: RequestInit = {}) => {
   const response = await fetch(`${base}${path}`, {
     ...init,
-    headers: { 'content-type': 'application/json', ...(init.headers ?? {}) },
+    headers: { ...authorizedHeaders, 'content-type': 'application/json', ...(init.headers ?? {}) },
   });
   const raw = await response.text();
   const body = raw ? JSON.parse(raw) as Json : null;
@@ -17,11 +21,8 @@ const request = async (base: string, path: string, init: RequestInit = {}) => {
 };
 
 test('Fase 4: CRUD operacional, compatibilidade e entradas de abastecimento', async () => {
-  const server = app.listen(0);
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  const base = `http://127.0.0.1:${address.port}`;
+  let server: Server | undefined; let auth: Awaited<ReturnType<typeof authenticateHttpFixture>> | undefined;
+  let base = '';
   const suffix = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
   const pointCode = `T4_${suffix}`;
   const thirdCode = `T4T_${suffix}`;
@@ -32,6 +33,10 @@ test('Fase 4: CRUD operacional, compatibilidade e entradas de abastecimento', as
   const entryIds: string[] = [];
 
   try {
+    server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address(); assert.ok(address && typeof address === 'object'); base = `http://127.0.0.1:${address.port}`;
+    auth = await authenticateHttpFixture(base); authorizedHeaders = httpHeaders(auth.cookie);
     const productsResult = await request(base, '/abastecimento/produtos');
     assert.equal(productsResult.response.status, 200);
     assert.ok(Array.isArray(productsResult.body));
@@ -194,7 +199,7 @@ test('Fase 4: CRUD operacional, compatibilidade e entradas de abastecimento', as
     }
     if (thirdId) await request(base, `/abastecimento/terceiros/${thirdId}`, { method: 'DELETE' }).catch(() => undefined);
     if (specialId) await request(base, `/abastecimento/destinacoes-especiais/${specialId}`, { method: 'DELETE' }).catch(() => undefined);
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    await pool.end();
+    if (server) { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve())); }
+    if (auth) await auth.cleanup();
   }
 });

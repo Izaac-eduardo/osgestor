@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -5,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { pool } from '../../src/config/database.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'este teste exige DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'este teste exige o banco descartável do runner test:backend');
 const stripTransaction = (sql: string) => sql.replace(/^\s*BEGIN\s*;/i, '').replace(/COMMIT;\s*$/i, '');
 const baseMigration = async (client: import('pg').PoolClient, name: string) => {
   const sql = await readFile(new URL(`../migrations/${name}`, import.meta.url), 'utf8');

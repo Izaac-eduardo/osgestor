@@ -86,7 +86,7 @@ export async function createManualAbastecimentoWithClient(client: PoolClient, bo
       const result = await client.query("SELECT id,nome FROM abastecimento_terceiros WHERE id=$1 AND status='ATIVO'", [terceiroId]);
       if (!result.rows[0]) throw new AbastecimentoServiceError(404, 'Terceiro ativo não encontrado.');
       const selected = text(body.identificacao, 'identificacao', true, 100)!;
-      const identity = await client.query("SELECT identificacao FROM abastecimento_terceiro_identificacoes WHERE terceiro_id=$1 AND identificacao=$2 AND status='ATIVO'", [terceiroId, selected]);
+      const identity = await client.query("SELECT identificacao FROM abastecimento_terceiro_identificacoes WHERE terceiro_id=$1 AND identificacao=$2 AND status='ATIVO' UNION ALL SELECT identificacao FROM abastecimento_frotas_terceiras WHERE terceiro_id=$1 AND identificacao=$2 AND status='ATIVO' LIMIT 1", [terceiroId, selected]);
       if (!identity.rows[0]) throw new AbastecimentoServiceError(400, 'Identificação ativa não pertence ao terceiro selecionado.');
       identificacaoOriginal = identity.rows[0].identificacao;
     } else if (tipo === 'ESPECIAL') {

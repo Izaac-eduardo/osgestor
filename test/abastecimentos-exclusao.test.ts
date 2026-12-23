@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +17,7 @@ import type { AuthenticatedRequestUser } from '../src/types/auth.js';
 import { hashPassword } from '../src/services/password.service.js';
 
 test('exclusão lógica preserva o registro, auditoria e remove o abastecimento dos totais', async () => {
-  assert.equal(process.env.DB_NAME, 'oficina_teste_fase051');
+  assert.equal(process.env.DB_NAME, getTestDatabaseName());
   const { obra, product, fleet } = await testCatalog();
   const actorId = randomUUID();
   await pool.query(`INSERT INTO usuarios(id,username,email,password_hash,role,status,must_change_password) VALUES($1,$2,$3,$4,'ADMIN','ATIVO',false)`, [actorId, `exclusao-${actorId}`, `${actorId}@example.invalid`, await hashPassword('Teste exclusao 2026!')]);

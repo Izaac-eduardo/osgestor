@@ -8,6 +8,7 @@ type CookieEnvironment = {
   AUTH_COOKIE_SECURE?: string;
   AUTH_COOKIE_NAME?: string;
   DOCKER_RESTORE_LOCAL?: string;
+  DOCKER_DEMO_LOCAL?: string;
   DB_NAME?: string;
   CORS_ORIGINS?: string;
 };
@@ -32,8 +33,20 @@ export function isLocalRestoreEnvironment(environment: CookieEnvironment = proce
     && origins[0] === 'http://127.0.0.1:8081';
 }
 
+export function isLocalDemoEnvironment(environment: CookieEnvironment = process.env): boolean {
+  const origins = (environment.CORS_ORIGINS ?? '').split(',').map(origin => origin.trim()).filter(Boolean);
+  return environment.NODE_ENV === 'production'
+    && environment.DOCKER_DEMO_LOCAL === 'true'
+    && environment.AUTH_COOKIE_SECURE === 'false'
+    && environment.AUTH_COOKIE_NAME === 'osgestor_demo_session'
+    && environment.DB_NAME === 'osgestor_docker_test'
+    && origins.length === 1
+    && origins[0] === 'http://localhost:18083';
+}
+
 export function resolveSecureCookies(environment: CookieEnvironment = process.env): boolean {
   if (isLocalRestoreEnvironment(environment)) return false;
+  if (isLocalDemoEnvironment(environment)) return false;
   if (environment.NODE_ENV === 'production') return true;
   return environment.AUTH_COOKIE_SECURE === 'true';
 }

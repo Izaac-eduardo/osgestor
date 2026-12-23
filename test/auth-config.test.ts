@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isLocalRestoreEnvironment, resolveSecureCookies } from '../src/config/auth.js';
+import { isLocalDemoEnvironment, isLocalRestoreEnvironment, resolveSecureCookies } from '../src/config/auth.js';
+
+test('demo local permite HTTP somente com banco, origem e cookie dedicados', () => {
+  const demo = {
+    NODE_ENV: 'production', AUTH_COOKIE_SECURE: 'false', AUTH_COOKIE_NAME: 'osgestor_demo_session',
+    DOCKER_DEMO_LOCAL: 'true', DB_NAME: 'osgestor_docker_test', CORS_ORIGINS: 'http://localhost:18083',
+  };
+  assert.equal(isLocalDemoEnvironment(demo), true);
+  assert.equal(resolveSecureCookies(demo), false);
+  assert.equal(resolveSecureCookies({ ...demo, CORS_ORIGINS: 'https://osgestor.example.com' }), true);
+  assert.equal(resolveSecureCookies({ ...demo, DB_NAME: 'osgestor_prod' }), true);
+});
 
 const base = {
   NODE_ENV: 'production',

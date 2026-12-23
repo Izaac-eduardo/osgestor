@@ -1,19 +1,26 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { pool } from '../src/config/database.js';
 import { app } from '../src/app.js';
 import { testCatalog } from './support/fixtures.js';
+import type { Server } from 'node:http';
+import { authenticateHttpFixture, httpHeaders } from './helpers/http-auth.js';
+
+after(async () => { await pool.end(); });
 
 test('relatório de consumo calcula intervalos auditáveis, filtros e qualidade sem misturar produtos', async () => {
   const catalog = await testCatalog();
   const s10 = (await pool.query<{ id: string }>("SELECT id FROM abastecimento_produtos WHERE codigo='DIESEL_S10'")).rows[0]!;
   const arla = (await pool.query<{ id: string }>("SELECT id FROM abastecimento_produtos WHERE codigo='ARLA_32'")).rows[0]!;
   const ids: string[] = [];
+  let server: Server | undefined;
+  let auth: Awaited<ReturnType<typeof authenticateHttpFixture>> | undefined;
   async function insert(external: string, date: string, product: string, fleet: string, liters: number, km: number | null, hour: number | null, obra: string, type = 'FROTA') {
     const row = await pool.query<{ id: string }>(`INSERT INTO abastecimentos (origem_sistema,identificador_externo,data_hora,produto_id,obra_id,tipo_destinatario,frota_id,terceiro_id,destinacao_especial_id,identificacao_original,litros,valor_total,km_hr,horimetro,arquivo_nome_original,payload_original) VALUES ('TEST',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,100,$11,$12,'consumo-fixture.xlsx','{}') RETURNING id`, [external, date, product, obra, type, type === 'FROTA' ? fleet : null, type === 'TERCEIRO' ? catalog.third.id : null, type === 'ESPECIAL' ? catalog.special.id : null, type === 'FROTA' ? fleet === catalog.fleet.id ? 'TST01' : 'TST02' : type, liters, km, hour]);
     ids.push(row.rows[0]!.id);
   }
+  try {
   await insert('CONSUMO-KM-BASE', '2026-09-01 08:00', catalog.product.id, catalog.fleet.id, 20, 10000, 0, catalog.obra.id);
   await insert('CONSUMO-KM-ZERO', '2026-09-05 08:00', catalog.product.id, catalog.fleet.id, 15, 0, 0, catalog.obra.id);
   await insert('CONSUMO-KM-FINAL', '2026-09-10 08:00', catalog.product.id, catalog.fleet.id, 25, 10300, 0, catalog.nextObra.id);
@@ -32,9 +39,9 @@ test('relatório de consumo calcula intervalos auditáveis, filtros e qualidade 
   await insert('CONSUMO-SPECIAL', '2026-09-02 08:00', catalog.product.id, catalog.fleet.id, 10, null, null, catalog.obra.id, 'ESPECIAL');
   await insert('CONSUMO-EXTERNAL', '2026-09-02 08:00', catalog.product.id, catalog.fleet.id, 10, 600, 0, catalog.obra.id, 'EXTERNA');
 
-  const server = app.listen(0); const address = server.address(); assert.ok(address && typeof address === 'object'); const base = `http://127.0.0.1:${address.port}`;
-  const get = async (query: string) => { const response = await fetch(`${base}/abastecimento/relatorios/consumo-frota?${query}`); const body = await response.json() as any; assert.equal(response.status, 200, JSON.stringify(body)); return body; };
-  try {
+  server = await new Promise<Server>((resolve, reject) => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); instance.once('error', reject); }); const address = server.address(); assert.ok(address && typeof address === 'object'); const base = `http://127.0.0.1:${address.port}`;
+  auth = await authenticateHttpFixture(base);
+  const get = async (query: string) => { const response = await fetch(`${base}/abastecimento/relatorios/consumo-frota?${query}`, { headers: httpHeaders(auth!.cookie) }); const body = await response.json() as any; assert.equal(response.status, 200, JSON.stringify(body)); return body; };
     const period = await get(`frota_id=${catalog.fleet.id}&produto=DIESEL_S500&data_inicio=2026-09-05&data_fim=2026-09-10`);
     assert.equal(period.resumo.frotas_calculaveis, 1); assert.equal(period.frotas[0].situacao, 'CALCULAVEL_KM'); assert.equal(period.frotas[0].km_total, 300); assert.equal(period.frotas[0].litros_considerados, 40); assert.equal(period.frotas[0].media_km_l, 7.5); assert.equal(period.frotas[0].intervalos_validos, 1); assert.equal(period.frotas[0].intervalos[0].abastecimentos.length, 2); assert.equal(period.frotas[0].intervalos[0].abastecimentos[0].litros, 15);
     const obra = await get(`frota_id=${catalog.fleet.id}&produto=DIESEL_S500&obra_id=${catalog.nextObra.id}&data_inicio=2026-09-05&data_fim=2026-09-10`); assert.equal(obra.frotas[0].litros_considerados, 25); assert.equal(obra.frotas[0].media_km_l, 12);
@@ -47,7 +54,8 @@ test('relatório de consumo calcula intervalos auditáveis, filtros e qualidade 
     const ignored = await get(`frota_id=${catalog.fleet.id}&produto=DIESEL_S500&data_inicio=2026-09-05&data_fim=2026-09-10`); assert.equal(ignored.frotas[0].leituras_ignoradas, 1);
     const all = await get(''); assert.ok(all.resumo.frotas_analisadas >= 2); assert.ok(all.frotas.every((item: any) => item.produto.codigo !== 'ARLA_32'));
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (server) { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve())); }
+    if (auth) await auth.cleanup();
     await pool.query('DELETE FROM abastecimentos WHERE id = ANY($1::uuid[])', [ids]);
   }
 });
@@ -58,6 +66,8 @@ test('relatório de consumo preserva obra, paginação e leituras ausentes sem c
   const s10 = (await pool.query<{ id: string }>("SELECT id FROM abastecimento_produtos WHERE codigo='DIESEL_S10'")).rows[0]!;
   const ids: string[] = [];
   const fleetIds: string[] = [];
+  let server: Server | undefined;
+  let auth: Awaited<ReturnType<typeof authenticateHttpFixture>> | undefined;
   async function createFleet(code: string) {
     const row = await pool.query<{ id: string }>('INSERT INTO frotas (codigo,descricao,status) VALUES ($1,$2,\'ATIVO\') RETURNING id', [code, `Fixture ${code}`]);
     fleetIds.push(row.rows[0]!.id);
@@ -93,8 +103,9 @@ test('relatório de consumo preserva obra, paginação e leituras ausentes sem c
     await insert('CONSUMO-OBRA-B-MIDDLE', '2027-09-05 08:00', product.id, obraFleet, 30, 10100, 0, catalog.nextObra.id);
     await insert('CONSUMO-OBRA-A-FINAL', '2027-09-10 08:00', product.id, obraFleet, 25, 10200, 0, catalog.obra.id);
 
-    const server = app.listen(0); const address = server.address(); assert.ok(address && typeof address === 'object'); const base = `http://127.0.0.1:${address.port}`;
-    const get = async (query: string) => { const response = await fetch(`${base}/abastecimento/relatorios/consumo-frota?${query}`); const body = await response.json() as any; assert.equal(response.status, 200, JSON.stringify(body)); return body; };
+    server = await new Promise<Server>((resolve, reject) => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); instance.once('error', reject); }); const address = server.address(); assert.ok(address && typeof address === 'object'); const base = `http://127.0.0.1:${address.port}`;
+    auth = await authenticateHttpFixture(base);
+    const get = async (query: string) => { const response = await fetch(`${base}/abastecimento/relatorios/consumo-frota?${query}`, { headers: httpHeaders(auth!.cookie) }); const body = await response.json() as any; assert.equal(response.status, 200, JSON.stringify(body)); return body; };
     const pages1 = await get('produto=DIESEL_S500&limit=25&page=1');
     const pages2 = await get('produto=DIESEL_S500&limit=25&page=2');
     const firstIds = pages1.frotas.map((item: any) => item.frota_id); const secondIds = pages2.frotas.map((item: any) => item.frota_id);
@@ -114,8 +125,9 @@ test('relatório de consumo preserva obra, paginação e leituras ausentes sem c
     assert.equal(obra.resumo.frotas_analisadas, 1); assert.equal(obra.frotas[0].km_total, 200); assert.equal(obra.frotas[0].litros_considerados, 25); assert.equal(obra.frotas[0].media_km_l, 8); assert.equal(obra.frotas[0].intervalos[1].leitura_base.valor, 10100); assert.deepEqual(obra.frotas[0].intervalos[1].abastecimentos.map((item: any) => item.litros), [25]);
     const otherObra = await get(`frota_id=${obraFleet}&produto=DIESEL_S500&obra_id=${catalog.nextObra.id}&data_inicio=2027-09-05&data_fim=2027-09-10`);
     assert.equal(otherObra.frotas[0].litros_considerados, 30); assert.notEqual(otherObra.frotas[0].litros_considerados, obra.frotas[0].litros_considerados);
-    await new Promise<void>(resolve => server.close(() => resolve()));
   } finally {
+    if (server) { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve())); }
+    if (auth) await auth.cleanup();
     await pool.query('DELETE FROM abastecimentos WHERE id = ANY($1::uuid[])', [ids]);
     await pool.query('DELETE FROM frotas WHERE id = ANY($1::uuid[])', [fleetIds]);
   }

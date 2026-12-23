@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import { createTerceiroIdentificacao, deleteTerceiroIdentificacao, updateTerceir
 import { createFrotaTerceira, updateFrotaTerceira } from '../src/services/abastecimentos-frotas-terceiras.service.js';
 import type { AuthenticatedRequestUser } from '../src/types/auth.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'esta suíte exige DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'esta suíte exige o banco descartável do runner test:backend');
 const prefix = `m5713b_${randomUUID().replaceAll('-', '').slice(0, 8)}`;
 let actor: AuthenticatedRequestUser;
 let produtoId: string;
@@ -25,7 +26,7 @@ let frotaTerceiraId: string;
 
 before(async () => {
   const current = await pool.query<{ current_database: string }>('SELECT current_database()');
-  assert.equal(current.rows[0]?.current_database, 'oficina_test');
+  assert.equal(current.rows[0]?.current_database, getTestDatabaseName());
   const passwordHash = await hashPassword('teste abastecimento 2026!');
   const user = (await pool.query(`INSERT INTO usuarios(username,email,password_hash,role,status,must_change_password) VALUES($1,$2,$3,'ADMIN','ATIVO',false) RETURNING id,username,email,role,status,must_change_password`, [`${prefix}admin`, `${prefix}@example.invalid`, passwordHash])).rows[0] as any;
   actor = { ...user, sessionId: randomUUID(), tokenHash: 'test-token' };

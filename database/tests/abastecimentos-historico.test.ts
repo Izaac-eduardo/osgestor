@@ -16,7 +16,7 @@ test('Histórico pesquisa por identificador externo exato e preserva filtros e p
     try {
       await setup.query('BEGIN');
       await setup.query('CREATE SCHEMA ' + schema);
-      for (const name of ['001_create_oficina_schema.sql', '003_create_frotas.sql', '004_validate_frotas_prefixos.sql', '005_frotas_codigo_livre.sql', '010_create_abastecimentos_schema.sql', '012_create_abastecimento_substituicoes.sql']) {
+      for (const name of ['001_create_oficina_schema.sql', '003_create_frotas.sql', '004_validate_frotas_prefixos.sql', '005_frotas_codigo_livre.sql', '010_create_abastecimentos_schema.sql', '012_create_abastecimento_substituicoes.sql', '034_soft_delete_abastecimentos.sql']) {
         const sql = await readFile(__dirname + '/../migrations/' + name, 'utf8');
         await setup.query(sql.replace(/^\s*BEGIN\s*;/i, '').replace(/COMMIT;\s*$/i, ''));
       }

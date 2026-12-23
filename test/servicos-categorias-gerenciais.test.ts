@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -10,7 +11,7 @@ import { buildOsUpdateDiff, type ExistingOsSnapshot } from '../src/services/sinc
 import { getResumo } from '../src/services/relatorios.service.js';
 import { getDashboard } from '../src/services/dashboard.service.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_teste_fase051', 'este teste exige DB_NAME=oficina_teste_fase051');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'este teste exige o banco descartável do runner test:backende_fase051');
 
 const prefix = `m5730cat_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
 const password = 'Senha Categorias 2026!';
@@ -32,7 +33,7 @@ async function login(username: string): Promise<string> {
 
 before(async () => {
   const database = await pool.query<{ current_database: string }>('SELECT current_database()');
-  assert.equal(database.rows[0]?.current_database, 'oficina_teste_fase051');
+  assert.equal(database.rows[0]?.current_database, getTestDatabaseName());
   const hash = await hashPassword(password);
   for (const role of ['ADMIN', 'OPERADOR', 'GESTOR'] as const) {
     const username = `${prefix}_${role.toLowerCase()}`;

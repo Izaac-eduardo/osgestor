@@ -1,0 +1,76 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:22-bookworm-slim
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY scripts/deploy-migration.ts ./scripts/deploy-migration.ts
+COPY scripts/aliases-lotacao-autorizados.ts ./scripts/aliases-lotacao-autorizados.ts
+COPY scripts/provisionar-aliases-lotacao.ts ./scripts/provisionar-aliases-lotacao.ts
+COPY src ./src
+COPY database/migrations/001_create_oficina_schema.sql ./database/migrations/001_create_oficina_schema.sql
+COPY database/migrations/002_create_servicos_os_execucoes.sql ./database/migrations/002_create_servicos_os_execucoes.sql
+COPY database/migrations/003_create_frotas.sql ./database/migrations/003_create_frotas.sql
+COPY database/migrations/004_validate_frotas_prefixos.sql ./database/migrations/004_validate_frotas_prefixos.sql
+COPY database/migrations/005_frotas_codigo_livre.sql ./database/migrations/005_frotas_codigo_livre.sql
+COPY database/migrations/006_importacoes_os_preview.sql ./database/migrations/006_importacoes_os_preview.sql
+COPY database/migrations/007_execucoes_gerais_os.sql ./database/migrations/007_execucoes_gerais_os.sql
+COPY database/migrations/008_add_lavagem_category.sql ./database/migrations/008_add_lavagem_category.sql
+COPY database/migrations/009_add_eletrica_category.sql ./database/migrations/009_add_eletrica_category.sql
+COPY database/migrations/010_create_abastecimentos_schema.sql ./database/migrations/010_create_abastecimentos_schema.sql
+COPY database/migrations/011_create_abastecimento_terceiro_identificacoes.sql ./database/migrations/011_create_abastecimento_terceiro_identificacoes.sql
+COPY database/migrations/012_create_abastecimento_substituicoes.sql ./database/migrations/012_create_abastecimento_substituicoes.sql
+COPY database/migrations/013_create_abastecimento_frotas_terceiras.sql ./database/migrations/013_create_abastecimento_frotas_terceiras.sql
+COPY database/migrations/014_add_abastecimento_entrada_frota_direta.sql ./database/migrations/014_add_abastecimento_entrada_frota_direta.sql
+COPY database/migrations/015_formalize_abastecimento_bicos.sql ./database/migrations/015_formalize_abastecimento_bicos.sql
+COPY database/migrations/016_link_abastecimento_entrada_destino.sql ./database/migrations/016_link_abastecimento_entrada_destino.sql
+COPY database/migrations/017_add_lancador_ordens_servico.sql ./database/migrations/017_add_lancador_ordens_servico.sql
+COPY database/migrations/018_add_classificacao_servicos_os.sql ./database/migrations/018_add_classificacao_servicos_os.sql
+COPY database/migrations/019_add_frota_identificadores_externos.sql ./database/migrations/019_add_frota_identificadores_externos.sql
+COPY database/migrations/020_add_status_origem_importacao_os.sql ./database/migrations/020_add_status_origem_importacao_os.sql
+COPY database/migrations/021_add_valor_total_original_produtos.sql ./database/migrations/021_add_valor_total_original_produtos.sql
+COPY database/migrations/022_add_poli_import_identity_provenance.sql ./database/migrations/022_add_poli_import_identity_provenance.sql
+COPY database/migrations/023_add_obra_identificadores_externos.sql ./database/migrations/023_add_obra_identificadores_externos.sql
+COPY database/migrations/024_add_ordens_servico_overrides.sql ./database/migrations/024_add_ordens_servico_overrides.sql
+COPY database/migrations/025_add_frota_id_override.sql ./database/migrations/025_add_frota_id_override.sql
+COPY database/migrations/026_create_ordens_servico_item_vinculos.sql ./database/migrations/026_create_ordens_servico_item_vinculos.sql
+COPY database/migrations/027_usuarios_sessoes.sql ./database/migrations/027_usuarios_sessoes.sql
+COPY database/migrations/028_auditoria.sql ./database/migrations/028_auditoria.sql
+COPY database/migrations/029_poli_item_categorias_gerenciais.sql ./database/migrations/029_poli_item_categorias_gerenciais.sql
+COPY database/migrations/030_aprovar_categorias_gerenciais_poli_os.sql ./database/migrations/030_aprovar_categorias_gerenciais_poli_os.sql
+COPY database/migrations/031_suspender_aprovacao_poli_16612.sql ./database/migrations/031_suspender_aprovacao_poli_16612.sql
+COPY database/migrations/032_ordens_servico_natureza_confirmacoes.sql ./database/migrations/032_ordens_servico_natureza_confirmacoes.sql
+COPY database/migrations/033_importacoes_os_resolucoes_manuais.sql ./database/migrations/033_importacoes_os_resolucoes_manuais.sql
+COPY database/migrations/034_soft_delete_abastecimentos.sql ./database/migrations/034_soft_delete_abastecimentos.sql
+COPY database/migrations/035_soft_delete_abastecimentos_motivo_ck.sql ./database/migrations/035_soft_delete_abastecimentos_motivo_ck.sql
+COPY database/migrations/036_reclassificacao_produto_servico.sql ./database/migrations/036_reclassificacao_produto_servico.sql
+COPY database/migrations/037_integridade_reclassificacao_produto_servico.sql ./database/migrations/037_integridade_reclassificacao_produto_servico.sql
+COPY database/migrations/038_edicao_manual_servicos_categorias.sql ./database/migrations/038_edicao_manual_servicos_categorias.sql
+COPY database/migrations/039_os_manutencao_sem_obra.sql ./database/migrations/039_os_manutencao_sem_obra.sql
+COPY database/migrations/040_importacoes_contabeis.sql ./database/migrations/040_importacoes_contabeis.sql
+COPY database/migrations/041_salarios_base_oficina.sql ./database/migrations/041_salarios_base_oficina.sql
+COPY database/migrations/042_contabilidade_despesas_compartilhadas.sql ./database/migrations/042_contabilidade_despesas_compartilhadas.sql
+COPY database/migrations/043_contabilidade_periodos_e_sobreposicao.sql ./database/migrations/043_contabilidade_periodos_e_sobreposicao.sql
+COPY database/migrations/044_revisao_importacao_contabil.sql ./database/migrations/044_revisao_importacao_contabil.sql
+COPY database/migrations/045_decisao_duplicidade_contabil.sql ./database/migrations/045_decisao_duplicidade_contabil.sql
+COPY database/migrations/046_contabilidade_vinculo_obra.sql ./database/migrations/046_contabilidade_vinculo_obra.sql
+COPY database/migrations/047_contabilidade_permitir_periodos_sobrepostos.sql ./database/migrations/047_contabilidade_permitir_periodos_sobrepostos.sql
+COPY database/migrations/048_contabilidade_assinatura_conteudo.sql ./database/migrations/048_contabilidade_assinatura_conteudo.sql
+COPY database/migrations/049_contabilidade_previas_persistentes.sql ./database/migrations/049_contabilidade_previas_persistentes.sql
+COPY database/migrations/050_contabilidade_evidencia_obra.sql ./database/migrations/050_contabilidade_evidencia_obra.sql
+COPY database/migrations/051_historico_lotacao.sql ./database/migrations/051_historico_lotacao.sql
+COPY database/migrations/052_contabilidade_identidade_ocorrencia.sql ./database/migrations/052_contabilidade_identidade_ocorrencia.sql
+COPY database/migrations/053_execucoes_os_incompletas.sql ./database/migrations/053_execucoes_os_incompletas.sql
+COPY database/migrations/054_aliases_lotacao.sql ./database/migrations/054_aliases_lotacao.sql
+COPY database/migrations/055_cancelamento_previas_lotacao.sql ./database/migrations/055_cancelamento_previas_lotacao.sql
+
+RUN chmod -R a+rX /app/scripts /app/database/migrations /app/src
+
+USER node
+
+# O container apenas confirma sua disponibilidade ao iniciar.
+# A migration sempre precisa ser informada explicitamente no comando docker run.
+CMD ["node", "--version"]

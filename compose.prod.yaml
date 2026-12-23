@@ -40,6 +40,34 @@ services:
     mem_limit: 512m
     cpus: 1.0
 
+  prod-migrations:
+    profiles: ["manual"]
+    build:
+      context: .
+      dockerfile: Dockerfile.migrations
+    environment:
+      NODE_ENV: production
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:?Defina POSTGRES_DB em .env.prod}
+      DB_USER: ${POSTGRES_USER:?Defina POSTGRES_USER em .env.prod}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD em .env.prod}
+    command:
+      - npx
+      - tsx
+      - scripts/deploy-migration.ts
+      - --apply
+      - --database=${POSTGRES_DB:?Defina POSTGRES_DB em .env.prod}
+      - --version=055
+      - --confirm-target=${POSTGRES_DB:?Defina POSTGRES_DB em .env.prod}
+    networks:
+      - backend_db
+    depends_on:
+      prod-env-guard:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
   backend:
     build:
       context: .
@@ -55,6 +83,7 @@ services:
       CORS_ORIGINS: ${PUBLIC_ORIGIN:?Defina PUBLIC_ORIGIN em .env.prod}
       AUTH_COOKIE_SECURE: "true"
       AUTH_COOKIE_NAME: osgestor_session
+      NODE_OPTIONS: "--max-old-space-size=768"
     expose:
       - "3000"
     networks:
@@ -72,7 +101,7 @@ services:
       retries: 6
       start_period: 15s
     restart: unless-stopped
-    mem_limit: 384m
+    mem_limit: 1024m
     cpus: 0.75
 
   frontend:

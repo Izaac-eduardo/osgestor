@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
-import { addPending, findFleetId, parsePoliOs, classifyItemType, classifyImportedService, classifyImportedServiceForDescription, classifyNatureza, classifyCategory, classifyCategoryWithNatureza, isPreventiveReviewService, isRastreamentoDeFrota, mapStatus, naturezaExclusivaDosServicos, productUnit, matchObraId, refreshNaturezaFromServiceClassifications, resolveManualStatus } from '../src/imports/poli-os.js';
+import { addPending, findFleetId, parsePoliOs, matchPreview, classifyItemType, classifyImportedService, classifyImportedServiceForDescription, classifyNatureza, classifyCategory, classifyCategoryWithNatureza, isPreventiveReviewService, isRastreamentoDeFrota, mapStatus, naturezaExclusivaDosServicos, productUnit, matchObraId, refreshNaturezaFromServiceClassifications, resolveManualStatus } from '../src/imports/poli-os.js';
 import { normalizeSearchText } from '../src/utils/text.js';
 import { normalizeFleetCode } from '../src/utils/frotas.js';
 import { nextObraCodigo } from '../src/services/obras.service.js';
@@ -32,8 +32,9 @@ test('persistência da sincronização tipa parâmetros opcionais e evita 42P08'
   assert.match(orderUpdateSql, /status=\$1::varchar\(30\)/);
   assert.match(orderUpdateSql, /categoria_servico=\$2::varchar\(50\)/);
   assert.match(orderUpdateSql, /observacoes=\$3::text/);
-  assert.match(orderUpdateSql, /WHEN \$1::varchar\(30\)='FINALIZADA' AND status IS DISTINCT FROM \$1::varchar\(30\)/);
-  assert.match(orderUpdateSql, /WHERE id=\$4::uuid/);
+  assert.match(orderUpdateSql, /data_fechamento=\$4::date/);
+  assert.doesNotMatch(orderUpdateSql, /CURRENT_DATE/);
+  assert.match(orderUpdateSql, /WHERE id=\$5::uuid/);
   const diff = buildOsUpdateDiff(syncParsed({ status: 'FINALIZADA', categoriaServico: 'BORRACHARIA', problema: null }), syncCurrent({ status: 'FINALIZADA', categoria: 'OUTROS', problema: null }));
   assert.equal(diff.estado, 'ATUALIZACAO_DISPONIVEL');
   assert.equal(diff.categoria?.atual, 'OUTROS');
@@ -205,6 +206,24 @@ test('preserva o índice lógico do serviço em cada execução Vega', () => {
   const parsed = parsePoliOs(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }), 'teste.xlsx')[0]!;
   assert.deepEqual(parsed.execucoes.map(value => value.serviceItemIndex), [0, 1, 2, 3]);
   assert.deepEqual(parsed.execucoes.map(value => value.funcionarioOriginal), ['JOAO LUCAS', 'JOAO LUCAS', 'JOSIEL DE', 'LUCAS EDUARDO']);
+});
+
+test('associa continuacoes ao servico sem duplicar valor e preserva execucao incompleta', () => {
+  const rows: unknown[][] = Array.from({ length: 9 }, () => Array(40).fill(null));
+  rows[0]![0] = 'O. S.'; rows[0]![6] = 'Data O.S'; rows[0]![30] = 'Placa';
+  rows[1]![0] = 970111; rows[1]![6] = '10/10/2026'; rows[1]![30] = 'PA901';
+  rows[2]![8] = 'Encerrada por Venda';
+  rows[5]![3] = 1919; rows[5]![5] = 'MAO DE OBRA MECANICO'; rows[5]![19] = 'Inicio em 10/10/2026 08:00 Termino em 10/10/2026 09:30'; rows[5]![24] = 1112; rows[5]![26] = 'EXECUTOR A'; rows[5]![30] = 1; rows[5]![32] = 150; rows[5]![38] = 150;
+  rows[6]![19] = 'Inicio em 10/10/2026 08:30 Termino em 10/10/2026 09:30'; rows[6]![26] = 'EXECUTOR B';
+  rows[7]![19] = 'Inicio em 10/10/2026 11:10'; rows[7]![26] = 'EXECUTOR C';
+  const sheet = XLSX.utils.aoa_to_sheet(rows); const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, sheet, 'OS');
+  const parsed = parsePoliOs(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }), 'multi-executor.xlsx')[0]!;
+  assert.equal(parsed.itens.length, 1);
+  assert.equal(parsed.itens[0]!.total, 150);
+  assert.deepEqual(parsed.execucoes.map(value => [value.funcionarioOriginal, value.serviceItemIndex, value.fim]), [['EXECUTOR A', 0, '2026-10-10T09:30:00'], ['EXECUTOR B', 0, '2026-10-10T09:30:00'], ['EXECUTOR C', 0, null]]);
+  assert.equal(parsed.inconsistenciasExecucao?.[0]?.tipo, 'INCOMPLETA');
+  assert.equal(parsed.inconsistenciasExecucao?.[0]?.funcionarioOriginal, 'EXECUTOR C');
+  assert.ok(parsed.pendencias.some(value => value === 'EXECUCAO_INCOMPLETA'));
 });
 
 test('preserva status original e distingue origem automatica de resolucao manual', () => {
@@ -462,3 +481,23 @@ test('reconciliação sinaliza término anterior ao início', () => assert.equal
 test('reconciliação aceita execução posterior à abertura', () => assert.equal(decideExecution(execution({ inicio: '2026-09-03T08:00', fim: '2026-09-03T09:00' }), context()).kind, 'SEGURA'));
 test('reconciliação sinaliza O.S. inexistente', () => assert.equal(decideExecution(execution(), undefined).kind, 'PENDENTE'));
 test('reconciliação reconhece execução geral existente na segunda execução', () => assert.equal(decideExecution(execution(), context({ services: [{ id: 'a' }, { id: 'b' }], executions: [{ id: 'old', funcionario_id: 'employee', inicio: '2026-09-01T08:00', fim: '2026-09-01T09:00', servico_os_id: null }] })).kind, 'EXISTENTE'));
+
+
+test('classifica OS de material finalizada e vazia sem afetar OS de servico', () => {
+  for (const descricao of [
+    'RETIRAR MATERIAL',
+    'RETIRADA DE PECAS',
+    'MATERIAL ALMOXARIFADO',
+    'RETIRAR FILTRO',
+  ]) {
+    assert.equal(
+      classifyNatureza(descricao, null, '', false, false, 'FINALIZADA', false),
+      'MATERIAL',
+      descricao,
+    );
+  }
+
+  assert.equal(classifyNatureza('TROCAR FILTRO', null, '', false, false, 'FINALIZADA', false), 'INTERNA');
+  assert.equal(classifyNatureza('RETIRAR MATERIAL', null, '', false, false, 'ABERTA', false), 'INTERNA');
+  assert.equal(classifyNatureza('RETIRAR MATERIAL', null, '', false, false, 'FINALIZADA', true), 'INTERNA');
+});

@@ -7,10 +7,12 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { pool } from '../../src/config/database.js';
 import { app } from '../../src/app.js';
+import { authenticateHttpFixture, httpHeaders } from '../../test/helpers/http-auth.js';
 
 test('HTTP: cancelamento lógico de importação PoliFrota', async () => {
   const schema = 'test_import_cancel_' + randomUUID().replace(/-/g, '');
   let server: Server | undefined;
+  let auth: Awaited<ReturnType<typeof authenticateHttpFixture>> | undefined;
   let schemaCreated = false;
   const previousOptions = pool.options.options;
   pool.options.options = ((previousOptions ?? '') + ' -c search_path=' + schema + ',public').trim();
@@ -35,8 +37,9 @@ test('HTTP: cancelamento lógico de importação PoliFrota', async () => {
 
     server = await new Promise<Server>(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
     const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    auth = await authenticateHttpFixture(base);
     const request = async (path: string, method = 'GET') => {
-      const response = await fetch(base + path, { method });
+      const response = await fetch(base + path, { method, headers: httpHeaders(auth!.cookie) });
       return { status: response.status, body: response.status === 204 ? null : await response.json() };
     };
 
@@ -56,7 +59,8 @@ test('HTTP: cancelamento lógico de importação PoliFrota', async () => {
     assert.equal((await request('/abastecimento/importacoes/not-uuid/cancelar', 'PATCH')).status, 400);
     assert.equal((await request('/abastecimento/importacoes/' + randomUUID() + '/cancelar', 'PATCH')).status, 404);
   } finally {
-    if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
+    if (server) { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve())); }
+    if (auth) await auth.cleanup();
     pool.options.options = previousOptions;
     if (schemaCreated) { await pool.query('SET search_path TO public'); await pool.query('DROP SCHEMA ' + schema + ' CASCADE'); }
     await pool.end();

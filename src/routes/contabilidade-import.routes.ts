@@ -1,0 +1,26 @@
+import { Router } from 'express';
+import path from 'node:path';
+import multer from 'multer';
+import * as controller from '../controllers/contabilidade-import.controller.js';
+import { requireMethodRole, requireRole } from '../middleware/authorization.js';
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (_request, file, callback) => callback(null, ['.xls', '.xlsx'].includes(path.extname(file.originalname).toLowerCase())) });
+export const contabilidadeImportRoutes = Router();
+contabilidadeImportRoutes.use(requireMethodRole());
+contabilidadeImportRoutes.get('/', controller.list);
+contabilidadeImportRoutes.get('/historico', controller.listHistory);
+contabilidadeImportRoutes.get('/historico/:id', controller.getHistory);
+contabilidadeImportRoutes.post('/analisar', upload.single('arquivo'), controller.analyze);
+contabilidadeImportRoutes.post('/:id/confirmar', controller.confirm);
+contabilidadeImportRoutes.post('/:id/confirmar-prontos', requireRole('ADMIN', 'OPERADOR'), controller.confirmReady);
+contabilidadeImportRoutes.get('/previas', requireRole('ADMIN', 'OPERADOR'), controller.listPreviews);
+contabilidadeImportRoutes.get('/previas/:id', requireRole('ADMIN', 'OPERADOR'), controller.getPreview);
+contabilidadeImportRoutes.post('/previas/:id/cancelar', requireRole('ADMIN'), controller.cancelPreview);
+contabilidadeImportRoutes.get('/:id', controller.get);
+contabilidadeImportRoutes.patch('/:id/itens/obra', requireRole('ADMIN','OPERADOR'), controller.assignWork);
+contabilidadeImportRoutes.patch('/:id/itens/frota', requireRole('ADMIN', 'OPERADOR'), controller.assignFleet);
+contabilidadeImportRoutes.patch('/:id/itens/revisar-duplicidades', requireRole('ADMIN'), controller.reviewDuplicatesBulk);
+contabilidadeImportRoutes.patch('/:id/itens/:itemId', controller.update);
+contabilidadeImportRoutes.patch('/:id/itens/:linhaOriginal/decisao', controller.decideShared);
+contabilidadeImportRoutes.patch('/:id/itens/:linhaOriginal/revisao', requireRole('ADMIN'), controller.reviewItem);
+contabilidadeImportRoutes.patch('/:id/itens/:linhaOriginal/revisar-duplicidade', requireRole('ADMIN'), controller.reviewDuplicate);

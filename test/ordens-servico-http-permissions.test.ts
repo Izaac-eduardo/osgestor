@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ import { app } from '../src/app.js';
 import { pool } from '../src/config/database.js';
 import { hashPassword } from '../src/services/password.service.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'estes testes exigem DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'estes testes exigem DB_NAME=oficina_test');
 const prefix = `m5711c_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
 const password = 'Senha HTTP O.S. 2026!';
 const origin = 'http://localhost:5173';
@@ -23,7 +24,7 @@ async function login(username: string): Promise<string> {
 function headers(cookie: string) { return { cookie, origin, 'content-type': 'application/json' }; }
 
 before(async () => {
-  const db = await pool.query<{ current_database: string }>('SELECT current_database()'); assert.equal(db.rows[0]?.current_database, 'oficina_test');
+  const db = await pool.query<{ current_database: string }>('SELECT current_database()'); assert.equal(db.rows[0]?.current_database, getTestDatabaseName());
   const hash = await hashPassword(password);
   for (const role of ['ADMIN', 'OPERADOR', 'GESTOR'] as const) {
     const row = (await pool.query<{ id: string }>('INSERT INTO usuarios(username,email,password_hash,role,status,must_change_password) VALUES($1,$2,$3,$4,\'ATIVO\',false) RETURNING id', [`${prefix}${role.toLowerCase()}`, `${prefix}${role.toLowerCase()}@example.invalid`, hash, role])).rows[0]!;

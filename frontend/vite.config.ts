@@ -1,6 +1,8 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+const apiTarget = process.env.OSGESTOR_API_TARGET || 'http://localhost:3000'
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
@@ -12,19 +14,27 @@ export default defineConfig({
       credentials: true,
     },
     proxy: {
-      '/auth': 'http://localhost:3000',
-      '/health': 'http://localhost:3000',
-      '/admin': 'http://localhost:3000',
-      '/auditoria': 'http://localhost:3000',
-      '/obras': 'http://localhost:3000',
-      '/funcionarios': 'http://localhost:3000',
-      '/ordens-servico': 'http://localhost:3000',
-      '/prefixos-frota': 'http://localhost:3000',
-      '/frotas': 'http://localhost:3000',
-      '/relatorios': 'http://localhost:3000',
-      '/dashboard': 'http://localhost:3000',
-      '/importacoes-os': 'http://localhost:3000',
-      '/abastecimento': 'http://localhost:3000',
+      '/auth': apiTarget,
+      '/health': apiTarget,
+      '/admin': apiTarget,
+      '/auditoria': apiTarget,
+      '/obras': apiTarget,
+      '/funcionarios': apiTarget,
+      '/ordens-servico': apiTarget,
+      '/prefixos-frota': apiTarget,
+      '/frotas': apiTarget,
+      '/lotacoes': apiTarget,
+      '/relatorios': {
+        target: apiTarget,
+        bypass(request) {
+          if (request.headers.accept?.includes('text/html')) return '/index.html'
+        },
+      },
+      '/dashboard': apiTarget,
+      '/importacoes-os': apiTarget,
+      '/abastecimento': apiTarget,
+      '/contabilidade': apiTarget,
+      '/manutencao-financeira': apiTarget,
     },
   },
 })

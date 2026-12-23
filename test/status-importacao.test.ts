@@ -1,3 +1,4 @@
+import { getTestDatabaseName } from '../src/config/test-database-guard.js';
 import 'dotenv/config';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ import { confirm } from '../src/controllers/importacoes-os.controller.js';
 import { createOrdemServico, updateOrdemServico } from '../src/services/ordens-servico.service.js';
 import type { ParsedOs } from '../src/imports/poli-os.js';
 
-assert.equal(process.env.DB_NAME, 'oficina_test', 'estes testes exigem DB_NAME=oficina_test');
+assert.equal(process.env.DB_NAME, getTestDatabaseName(), 'estes testes exigem DB_NAME=oficina_test');
 
 const pool = new Pool({
   host: process.env.DB_HOST ?? 'localhost',
