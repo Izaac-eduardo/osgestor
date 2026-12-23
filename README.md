@@ -298,4 +298,4 @@ Esses testes podem ser executados sem banco de dados. Os [demais testes](test/) 
 **[Izaac Eduardo Soares](https://github.com/Izaac-eduardo)** — Estudante de Análise e Desenvolvimento de Sistemas.
 
 O OSGestor nasceu da minha experiência como auxiliar administrativo de manutenção e da vontade de desenvolver ferramentas que simplifiquem atividades do dia a dia. Durante o desenvolvimento, utilizei ferramentas de inteligência artificial como apoio na implementação, investigação de problemas e evolução do projeto.
-![alt text](image.png)
+
