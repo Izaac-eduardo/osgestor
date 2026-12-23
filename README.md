@@ -1,58 +1,224 @@
+<div align="center">
+
 # OSGestor
 
-Sistema web para acompanhar **ordens de serviço, custos de manutenção e abastecimentos** de veículos e equipamentos por obra.
+### Gestão de manutenção, frotas e custos em um único sistema.
 
-**[Explorar a demonstração](https://osgestor-demo.vercel.app/)** · [Acessar o sistema com login](https://osgestor.tech/)
+Sistema full stack desenvolvido a partir de uma necessidade real da gestão de manutenção, com ordens de serviço, controle de abastecimentos, relatórios e importação de dados operacionais.
+
+<p>
+  <img alt="React" src="https://img.shields.io/badge/Web-React-61DAFB?style=for-the-badge&logo=react&logoColor=20232A" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/Linguagem-TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
+  <img alt="Node.js e Express" src="https://img.shields.io/badge/API-Node.js_%2B_Express-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" />
+  <img alt="PostgreSQL 18" src="https://img.shields.io/badge/Dados-PostgreSQL_18-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" />
+  <img alt="Docker" src="https://img.shields.io/badge/Infra-Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" />
+  <img alt="Vercel" src="https://img.shields.io/badge/DEMO-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" />
+</p>
+
+**[Acessar demonstração pública](https://osgestor-demo.vercel.app/)**
+
+</div>
+
+<!-- TODO(CAPA): após validar a nova DEMO, inserir a captura do dashboard sem dados reais.
+Salvar em docs/images/readme/dashboard.webp, idealmente com largura de 1600 px.
+Ativar esta linha:
+<img width="100%" alt="Dashboard do OSGestor com indicadores de manutenção e filtros por obra" src="./docs/images/readme/dashboard.webp" />
+-->
+
+> **Status:** projeto em evolução. A demonstração pública utiliza dados fictícios e está sendo atualizada para acompanhar as funcionalidades mais recentes.
 
 ## Como surgiu
 
-**Quanto custou a manutenção de um caminhão enquanto ele esteve em uma obra?** No meu trabalho como auxiliar administrativo de manutenção, responder a essa pergunta envolvia conferir as ordens de serviço da obra e separar os gastos com peças, mão de obra interna e serviços de terceiros.
+**Quanto custou a manutenção de um caminhão enquanto ele esteve alocado em determinada obra?**
 
-Criei o OSGestor para reunir essas informações em um só lugar. No relatório de manutenção, posso partir do custo de uma obra, filtrar por veículo e consultar as ordens que compõem o valor.
+No meu trabalho como auxiliar administrativo de manutenção, responder a essa pergunta envolvia consultar ordens de serviço, planilhas e registros de diferentes fontes, separando gastos com peças, mão de obra interna e serviços de terceiros.
 
-## Experimente em um minuto
+O OSGestor surgiu para centralizar essas informações e facilitar o acompanhamento dos custos e das atividades de manutenção. Com os filtros combináveis, é possível partir do custo de uma obra, identificar veículos e consultar as ordens de serviço que compõem os valores.
 
-A [demonstração pública](https://osgestor-demo.vercel.app/) abre sem cadastro e usa dados fictícios. Por padrão, o painel mostra os últimos 15 dias. Para explorar um período com registros, use o exemplo abaixo.
+<table>
+  <tr>
+    <td align="center"><strong>Ordens de serviço</strong><br />Histórico e acompanhamento</td>
+    <td align="center"><strong>Custos</strong><br />Análise por obra e frota</td>
+    <td align="center"><strong>Abastecimentos</strong><br />Consumo e movimentações</td>
+    <td align="center"><strong>Relatórios</strong><br />Indicadores e exportações</td>
+  </tr>
+</table>
 
-1. No **Dashboard**, defina **Data inicial** como `01/10/2026` e **Data final** como `31/10/2026`.
-2. Mantenha **Todas as obras** e clique em **Aplicar filtros**. O exemplo reúne **24 ordens de serviço**.
-3. Selecione a obra **OB-2401 · Pátio Central** e aplique os filtros novamente. O painel passa a mostrar **3 ordens**. Em **Frotas com maiores gastos**, o veículo **CT32** aparece em primeiro lugar, com **R$ 4.850,00**.
+## Demonstração
+
+A versão pública foi criada para apresentar os fluxos do OSGestor sem expor informações operacionais da empresa.
+
+- Acesso demonstrativo sem cadastro.
+- Registros fictícios de obras, frotas, funcionários e ordens de serviço.
+- Navegação pelos módulos e exploração dos filtros disponíveis.
+
+A DEMO está em processo de atualização; algumas telas podem ainda não corresponder à versão mais recente do projeto.
+
+<!-- TODO(DEMO): depois da publicação e da validação do isolamento, substituir a observação anterior
+por uma descrição do simulador local, das datas dinâmicas e dos fluxos efetivamente disponíveis.
+Remover qualquer instrução antiga que dependa de datas fixas ou totais que mudaram. -->
+
+## Produto em ação
+
+### Manutenção e ordens de serviço
+
+O histórico reúne serviços, produtos, responsáveis e informações do veículo ou equipamento, permitindo consultar as atividades realizadas e acompanhar a situação das ordens.
+
+<!-- TODO(GALERIA): quando as DUAS capturas reais abaixo existirem, ativar a tabela inteira.
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img width="100%" alt="Listagem de ordens de serviço com filtros" src="./docs/images/readme/ordens-servico.webp" />
+      <br /><strong>Ordens de serviço e filtros</strong>
+    </td>
+    <td width="50%" align="center">
+      <img width="100%" alt="Detalhes de uma ordem de serviço com produtos e serviços" src="./docs/images/readme/detalhes-os.webp" />
+      <br /><strong>Detalhamento da manutenção</strong>
+    </td>
+  </tr>
+</table>
+-->
+
+### Abastecimentos e relatórios
+
+Os relatórios permitem analisar movimentações de combustível e custos de manutenção em diferentes períodos, com filtros por obra e frota.
+
+<!-- TODO(GALERIA): ativar somente depois de salvar e conferir ambas as imagens.
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img width="100%" alt="Histórico e controle de abastecimentos" src="./docs/images/readme/abastecimentos.webp" />
+      <br /><strong>Controle de abastecimentos</strong>
+    </td>
+    <td width="50%" align="center">
+      <img width="100%" alt="Relatório de custos de manutenção por obra e frota" src="./docs/images/readme/relatorio-manutencao.webp" />
+      <br /><strong>Relatórios de manutenção</strong>
+    </td>
+  </tr>
+</table>
+-->
+
+<!-- TODO(MÓDULOS RECENTES): incluir a seção abaixo somente quando estiverem incorporados e testados
+na referência de código e na DEMO publicada. Não apresentar recursos de branches pendentes como disponíveis.
+
+### Importação contábil e lotação de frotas
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img width="100%" alt="Prévia da importação contábil com registros fictícios" src="./docs/images/readme/importacao-contabil.webp" />
+      <br /><strong>Importação contábil</strong>
+    </td>
+    <td width="50%" align="center">
+      <img width="100%" alt="Lotação de frotas e equipamentos por obra" src="./docs/images/readme/lotacao-frotas.webp" />
+      <br /><strong>Lotação de frotas</strong>
+    </td>
+  </tr>
+</table>
+-->
 
 ## Funcionalidades
 
-| Área | O que é possível fazer |
+| Área | Recursos |
 | --- | --- |
-| Ordens de serviço | Registrar produtos, serviços e responsáveis, acompanhar o status e consultar o histórico de manutenção. |
-| Custos | Combinar filtros de período, obra, frota, natureza, categoria e status. As ordens canceladas ficam fora dos totais de manutenção. |
-| Abastecimentos | Acompanhar entradas e abastecimentos, identificar o destino do combustível e consultar o consumo por veículo ou equipamento. |
-| Importação | Carregar planilhas do Poli OS/Vega e do PoliFrota, conferir a prévia e resolver pendências antes da confirmação. |
-| Relatórios | Consultar gastos por obra e veículo, acompanhar o volume semanal de ordens e exportar relatórios em PDF e Excel. |
-| Acesso | Controlar permissões por perfil de administrador, gestor ou operador e consultar registros de auditoria. |
+| **Ordens de serviço** | Cadastro e consulta de ordens, acompanhamento de status, produtos, serviços e responsáveis. |
+| **Cadastros operacionais** | Gestão de obras, frotas e funcionários. |
+| **Controle de custos** | Análise de manutenção com filtros combináveis por período, obra, frota, natureza, categoria e status. |
+| **Abastecimentos** | Entradas, movimentações, destinos de combustível, histórico e análise de consumo por veículo ou equipamento. |
+| **Importações** | Prévia e tratamento de pendências na importação de planilhas do Poli OS/Vega e do PoliFrota. |
+| **Relatórios** | Indicadores de manutenção e abastecimento, gastos por obra e frota e exportações em PDF e Excel. |
+| **Controle de acesso** | Perfis de administrador, gestor e operador, com registros de auditoria. |
 
-### Como o sistema trata as leituras de consumo
+<!-- TODO: após confirmar a versão atual do sistema e validar a DEMO, complementar a tabela
+com importação contábil, manutenção financeira e lotação de frotas, descrevendo apenas os
+recursos comprovadamente implementados. -->
 
-Um caminhão que percorreu 400 km com 100 litros fez **4 km/L**. Já uma máquina que trabalhou 20 horas com o mesmo volume consumiu **5 L/h**. O OSGestor usa a diferença entre leituras consecutivas do hodômetro ou do horímetro para calcular cada indicador.
+### Regras de negócio
 
-Se a leitura se repetir ou ficar abaixo da anterior, o sistema sinaliza o intervalo e o exclui da média. O relatório permite conferir as leituras de cada intervalo. [Ver a regra de cálculo no código](src/services/abastecimentos-consumo-frota.service.ts).
+O sistema considera diferenças entre veículos que utilizam hodômetro e máquinas que utilizam horímetro.
 
-## Código e tecnologias
+| Exemplo | Cálculo | Indicador |
+| --- | --- | --- |
+| Veículo que percorreu 400 km com 100 L | 400 ÷ 100 | 4 km/L |
+| Máquina que trabalhou 20 h com 100 L | 100 ÷ 20 | 5 L/h |
 
-| Componente | Tecnologias e responsabilidades |
+Leituras repetidas ou inferiores à anterior são sinalizadas e excluídas da média de consumo. Ordens canceladas não compõem os totais de manutenção.
+
+[Consultar a regra de cálculo no código](src/services/abastecimentos-consumo-frota.service.ts).
+
+## Arquitetura
+
+O sistema principal utiliza uma interface web que consome uma API REST responsável por validar requisições, aplicar regras de negócio e acessar o banco de dados.
+
+```mermaid
+flowchart LR
+    WEB["Interface web<br/>React + TypeScript"] --> API["API REST<br/>Node.js + Express"]
+    API --> SERVICES["Camada de serviços<br/>Regras de negócio"]
+    SERVICES --> DB[("PostgreSQL")]
+    SERVICES --> IMPORT["Importação<br/>Planilhas"]
+    SERVICES --> EXPORT["Exportação<br/>PDF e Excel"]
+```
+
+As responsabilidades do backend são organizadas em camadas:
+
+```text
+Routes → Controllers → Services → PostgreSQL
+```
+
+- O frontend concentra navegação, formulários, filtros e visualizações.
+- A API centraliza regras de negócio e operações sobre os registros.
+- As migrações SQL versionam a evolução da estrutura do banco.
+- A demonstração pública é mantida separadamente do ambiente operacional.
+
+<!-- TODO(ARQUITETURA DEMO): quando a nova DEMO isolada estiver publicada, 
+acrescentar um segundo diagrama Mermaid com Vercel, frontend DEMO, simulador local e dados fictícios. -->
+
+## Stack tecnológica
+
+| Camada | Tecnologias |
 | --- | --- |
-| [Interface](frontend/src/) | React, TypeScript, Vite, React Router, Axios e Recharts para navegação, consultas e gráficos. |
-| [API REST](src/routes/) | Node.js, Express e TypeScript. A [camada de serviços](src/services/) concentra as regras de negócio. |
-| [Banco de dados](database/migrations/) | PostgreSQL 18, consultas com `pg` e migrações SQL versionadas. |
-| [Importação](src/imports/) e exportação | Leitura de planilhas com `xlsx`, geração de arquivos Excel com ExcelJS e de PDFs com PDFKit. |
-| [Ambiente local](compose.yaml) | Docker Compose com Nginx servindo a interface e encaminhando as requisições à API. |
+| **Frontend** | React, TypeScript, Vite, React Router, Axios, Recharts |
+| **Backend** | Node.js, Express, TypeScript |
+| **Banco de dados** | PostgreSQL 18, driver pg, migrações SQL |
+| **Importação e exportação** | xlsx, ExcelJS, PDFKit |
+| **Infraestrutura** | Docker Compose, Nginx, Vercel (DEMO) |
 
-## Execução local
+## Estrutura do projeto
+
+```text
+osgestor/
+├── frontend/                  # Aplicação web
+│   └── src/
+│       ├── components/        # Componentes de interface
+│       ├── pages/             # Telas e módulos
+│       ├── services/          # Serviços de comunicação
+│       └── types/             # Tipos TypeScript
+├── src/
+│   ├── routes/               # Rotas da API
+│   ├── controllers/          # Tratamento das requisições
+│   ├── services/             # Regras de negócio
+│   └── imports/              # Processamento de importações
+├── database/
+│   └── migrations/           # Evolução versionada do banco
+├── test/                     # Testes automatizados
+├── docs/                     # Documentação técnica
+└── compose.yaml               # Ambiente local com Docker
+```
+
+## Como executar
+
+A maneira mais simples de conhecer o projeto é pela [demonstração pública](https://osgestor-demo.vercel.app/).
 
 <details>
-<summary><strong>Preparar um ambiente de teste com Docker Compose e PowerShell</strong></summary>
+<summary><strong>Executar o sistema localmente com Docker Compose e PowerShell</strong></summary>
 
-Use Git, Docker com Compose v2 e PowerShell 7.1 ou superior. A instalação local começa com um banco próprio, separado dos dados da demonstração pública.
+### Pré-requisitos
 
-### 1. Preparar o projeto
+- Git
+- Docker com Compose v2
+- PowerShell 7.1 ou superior
+
+### 1. Preparar o ambiente
 
 ```powershell
 git clone https://github.com/Izaac-eduardo/osgestor.git
@@ -60,11 +226,11 @@ Set-Location osgestor
 Copy-Item .env.docker.example .env.docker
 ```
 
-Em `.env.docker`, defina uma senha exclusiva de teste em `POSTGRES_PASSWORD`. Mantenha `POSTGRES_DB=osgestor_docker_test` e as portas padrão. Guarde o arquivo apenas na sua máquina.
+Em `.env.docker`, defina uma senha exclusiva de teste em `POSTGRES_PASSWORD`. Mantenha `POSTGRES_DB=osgestor_docker_test` e as portas padrão. Não publique esse arquivo.
 
-### 2. Iniciar o banco e aplicar as migrações
+### 2. Iniciar o banco e aplicar migrações
 
-O Compose local exige uma etapa manual para criar as tabelas. Execute os comandos na raiz do projeto e só prossiga se as migrações terminarem com sucesso.
+Execute na raiz do projeto e prossiga somente após a conclusão das migrações.
 
 ```powershell
 docker compose --env-file .env.docker up -d postgres
@@ -73,9 +239,9 @@ docker compose --env-file .env.docker --profile manual run --rm --build docker-m
 Remove-Item Env:DOCKER_MIGRATIONS_CONFIRM
 ```
 
-### 3. Criar o primeiro administrador
+### 3. Criar um administrador local
 
-Execute esta etapa uma única vez no banco novo. Use uma identidade fictícia com o prefixo `docker_`, um e-mail terminado em `.invalid` e uma senha temporária de pelo menos oito caracteres.
+Em um banco novo, execute uma única vez com dados exclusivamente fictícios.
 
 ```powershell
 $env:DOCKER_ADMIN_CONFIRM = "CREATE_OSGESTOR_DOCKER_ADMIN"
@@ -89,31 +255,47 @@ try {
 }
 ```
 
-### 4. Abrir a aplicação
+### 4. Abrir o sistema
 
 ```powershell
 docker compose --env-file .env.docker up -d --build
 docker compose --env-file .env.docker ps
 ```
 
-Abra [localhost:8080](http://localhost:8080/), entre com `docker_admin` e altere a senha no primeiro acesso. A rota [`/health`](http://localhost:8080/health) permite verificar se a API responde.
+Acesse [localhost:8080](http://localhost:8080/), entre com o administrador criado e altere a senha no primeiro acesso. Verifique a API em [/health](http://localhost:8080/health).
 
-Para encerrar os serviços e manter o volume do banco, execute `docker compose --env-file .env.docker down`. Consulte também o [guia do ambiente Docker](docs/docker.md).
+Para encerrar os serviços preservando os volumes:
+
+```powershell
+docker compose --env-file .env.docker down
+```
+
+Consulte o [guia do ambiente Docker](docs/docker.md) para mais informações.
 
 </details>
 
+## Qualidade e segurança
+
+- TypeScript no frontend e no backend.
+- Controles de acesso por perfil e registros de auditoria.
+- Regras de validação de dados e tratamento de pendências nas importações.
+- Migrações SQL versionadas.
+- Testes automatizados para filtros, regras de negócio e integrações.
+- Configuração por variáveis de ambiente e separação entre ambientes de desenvolvimento, teste e operação.
+
 ### Testes rápidos
 
-Com Node.js 24, execute na raiz do repositório os testes dos filtros de data e da formatação de valores monetários e volumes. Esses testes usam apenas arquivos locais e dispensam o banco de dados.
+Na raiz do repositório, com Node.js 24:
 
 ```sh
 node --test test/dashboard-periods.test.ts test/number-inputs.test.ts
 ```
 
-Os [demais testes](test/) incluem cenários de integração que exigem um banco de teste separado ou planilhas específicas.
+Esses testes podem ser executados sem banco de dados. Os [demais testes](test/) incluem cenários de integração que exigem um ambiente de teste separado.
 
 ## Autor
 
-**[Izaac Eduardo Soares](https://github.com/Izaac-eduardo)** · Estudante de Análise e Desenvolvimento de Sistemas
+**[Izaac Eduardo Soares](https://github.com/Izaac-eduardo)** — Estudante de Análise e Desenvolvimento de Sistemas.
 
-Usei minha experiência na oficina para definir as regras de negócio e os filtros dos relatórios. Durante o desenvolvimento, contei com ferramentas de inteligência artificial para gerar trechos de código, implementar funcionalidades e investigar erros.
+O OSGestor nasceu da minha experiência como auxiliar administrativo de manutenção e da vontade de desenvolver ferramentas que simplifiquem atividades do dia a dia. Durante o desenvolvimento, utilizei ferramentas de inteligência artificial como apoio na implementação, investigação de problemas e evolução do projeto.
+![alt text](image.png)
