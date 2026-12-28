@@ -71,9 +71,12 @@ test('propriedade, frota inválida/inativa e bloqueios críticos impedem altera�
   const preview = await previewFor(owner, `${prefix}-permissions.xlsx`)
   await assert.rejects(() => atribuirFrotaContabilidade(preview.token, [2], fleetId, other), (error: unknown) => error instanceof ContabilidadeImportError && error.statusCode === 404)
   await assert.rejects(() => atribuirFrotaContabilidade(preview.token, [2], inactiveFleetId, owner), (error: unknown) => error instanceof ContabilidadeImportError && error.code === 'FLEET_NOT_ACTIVE')
-  const before = await getContabilidadePreview(preview.token, owner)
-  await assert.rejects(() => atribuirFrotaContabilidade(preview.token, [2, 99], fleetId, owner), (error: unknown) => error instanceof ContabilidadeImportError && error.code === 'PREVIEW_ITEM_NOT_FOUND')
-  assert.deepEqual((await getContabilidadePreview(preview.token, owner)).itens, before.itens)
+  const result = await atribuirFrotaContabilidade(preview.token, [2, 99], fleetId, owner)
+  assert.equal(result.atribuicao_lote?.sucessos.length, 1)
+  assert.equal(result.atribuicao_lote?.pendencias.length, 1)
+  assert.equal(result.atribuicao_lote?.pendencias[0]?.linha_original, 99)
+  assert.equal(result.itens.find(item => item.linha_original === 2)?.frota_id, fleetId)
+  assert.equal((await getContabilidadePreview(preview.token, owner)).itens.find(item => item.linha_original === 2)?.frota_id, fleetId)
 })
 
 test('atribuições concorrentes são serializadas e preservam ambas as revisões', async () => {

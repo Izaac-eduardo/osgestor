@@ -13,6 +13,7 @@ import { duplicateOccurrenceKeys, duplicateReviewInputError } from '../imports/c
 import { normalizedAccountingCandidateSignature } from '../imports/contabilidade-normalized-signature.js';
 import { contabilPreviewBlocksConfirmation, summarizeContabilPreviewItems, type ContabilPreviewValueSummary } from '../imports/contabilidade-preview.js';
 import { contabilReviewDestinations, contabilReviewNatures, isReviewResolved, suggestContabilReview, type ContabilReviewConfidence, type ContabilReviewDestination, type ContabilReviewNature, type ContabilReviewStatus } from '../imports/contabilidade-review.js';
+import { financialClassificationForImport } from '../imports/contabilidade-financeira.js';
 export { contabilPreviewBlocksConfirmation, summarizeContabilPreviewItems } from '../imports/contabilidade-preview.js';
 export type { ContabilPreviewValueSummary } from '../imports/contabilidade-preview.js';
 
@@ -35,10 +36,11 @@ export interface ContabilPreview {
   progresso?: { importados: number; prontos: number; pendentes: number; desconsiderados: number; valor_importado: string; valor_pronto: string; valor_pendente: string };
   confirmacoes?: Array<{ em: string; por: string; linhas: number[]; valor: string }>;
   encerrada?: boolean;
+  atribuicao_lote?: { tipo: 'FROTA' | 'OBRA'; sucessos: Array<{ identificador_ocorrencia: string; linha_original: number }>; pendencias: Array<{ identificador_ocorrencia: string; linha_original: number; motivo: string }> };
 }
-const destinationResolved = (item: Pick<ContabilPreviewItem, 'destinacao_revisao' | 'despesa_compartilhada_status'>): boolean => item.destinacao_revisao !== 'PENDENTE' || ['AGUARDANDO_DECISAO', 'APROVADA'].includes(item.despesa_compartilhada_status);
+const destinationResolved = (item: Pick<ContabilPreviewItem, 'destinacao_revisao' | 'despesa_compartilhada_status' | 'classificacao' | 'classificacao_financeira'>): boolean => item.destinacao_revisao !== 'PENDENTE' || ['AGUARDANDO_DECISAO', 'APROVADA'].includes(item.despesa_compartilhada_status) || financialClassification(item) !== 'PENDENTE';
 function financialClassification(item: Pick<ContabilPreviewItem, 'classificacao' | 'classificacao_financeira'>): ContabilClassification {
-  return item.classificacao_financeira ?? item.classificacao;
+  return financialClassificationForImport(item.classificacao, item.classificacao_financeira);
 }
 function isReadyForAccountingImport(item: ContabilPreviewItem): boolean {
   return !item.motivo_pendencia && item.bloqueios_decisao.length === 0 && financialClassification(item) !== 'PENDENTE' && destinationResolved(item) && (!requiresObra(item) || Boolean(item.obra_id && !item.obra_invalida)) && item.decisao_duplicidade !== 'DESCONSIDERADA' && ['NAO_COMPARTILHADA', 'APROVADA'].includes(item.despesa_compartilhada_status) && (Boolean(item.frota_id) || item.despesa_compartilhada_status === 'APROVADA');
@@ -267,7 +269,7 @@ async function resolveFleet(client: { query: typeof pool.query }, subcentro: str
   return { id: null, match: 'PENDENTE' };
 }
 
-const pendingReason = (row: ContabilLancamento, match: ContabilFleetMatch, duplicate: boolean, duplicatePrevious: boolean, decision?: ContabilDespesaCompartilhadaStatus, reviewStatus?: ContabilReviewStatus): string | null => [row.classificacao === 'PENDENTE' && !isReviewResolved(reviewStatus) ? 'CLASSIFICACAO_NAO_MAPEADA' : null, row.combustivelStatus === 'AMBIGUO' ? 'COMBUSTIVEL_AMBIGUO' : null, row.despesaCompartilhadaStatus === 'AGUARDANDO_DECISAO' && decision !== 'APROVADA' && decision !== 'DESCONSIDERADA' ? 'DESPESA_COMPARTILHADA_AGUARDANDO_DECISAO' : null, match === 'PENDENTE' && normalizeSubcentro(row.subcentroOriginal) !== 'FROTAS DIVERSAS' && row.despesaCompartilhadaStatus !== 'AGUARDANDO_DECISAO' && row.despesaCompartilhadaStatus !== 'FORA_ESCOPO_COMBUSTIVEL' && !isReviewResolved(reviewStatus) ? 'FROTA_NAO_IDENTIFICADA' : null, !row.dataConta ? 'DATA_CONTA_NAO_INFORMADA' : row.dataConta < CONTABILIDADE_INICIO_OPERACAO ? 'COMPETENCIA_ANTERIOR_A_NOVEMBRO_2026' : null, row.valorTotalInvalido || row.valorTotal === null ? 'VALOR_TOTAL_INVALIDO' : null, duplicate ? 'POSSIVEL_DUPLICIDADE_NO_ARQUIVO' : null, duplicatePrevious ? 'DUPLICADO_EM_IMPORTACAO_ANTERIOR' : null].filter(Boolean).join(',') || null;
+const pendingReason = (row: ContabilLancamento, match: ContabilFleetMatch, duplicate: boolean, duplicatePrevious: boolean, decision?: ContabilDespesaCompartilhadaStatus, reviewStatus?: ContabilReviewStatus): string | null => [row.combustivelStatus === 'AMBIGUO' ? 'COMBUSTIVEL_AMBIGUO' : null, row.despesaCompartilhadaStatus === 'AGUARDANDO_DECISAO' && decision !== 'APROVADA' && decision !== 'DESCONSIDERADA' ? 'DESPESA_COMPARTILHADA_AGUARDANDO_DECISAO' : null, match === 'PENDENTE' && normalizeSubcentro(row.subcentroOriginal) !== 'FROTAS DIVERSAS' && row.despesaCompartilhadaStatus !== 'AGUARDANDO_DECISAO' && row.despesaCompartilhadaStatus !== 'FORA_ESCOPO_COMBUSTIVEL' && !isReviewResolved(reviewStatus) ? 'FROTA_NAO_IDENTIFICADA' : null, !row.dataConta ? 'DATA_CONTA_NAO_INFORMADA' : row.dataConta < CONTABILIDADE_INICIO_OPERACAO ? 'COMPETENCIA_ANTERIOR_A_NOVEMBRO_2026' : null, row.valorTotalInvalido || row.valorTotal === null ? 'VALOR_TOTAL_INVALIDO' : null, duplicate ? 'POSSIVEL_DUPLICIDADE_NO_ARQUIVO' : null, duplicatePrevious ? 'DUPLICADO_EM_IMPORTACAO_ANTERIOR' : null].filter(Boolean).join(',') || null;
 
 function itemParams(importacaoId: string, row: ContabilLancamento, fleet: { id: string | null; match: ContabilFleetMatch }, status = row.despesaCompartilhadaStatus, actorId: string | null = null, review?: ContabilReviewDecision, arlaVersion = 1) {
   const decided = status === 'APROVADA' || status === 'DESCONSIDERADA';
@@ -292,6 +294,13 @@ function selectOccurrences<T extends { linha_original?: number; linhaOriginal?: 
     else { const matches = rows.filter(row => (row.linhaOriginal ?? row.linha_original) === selector); if (matches.length !== 1) throw new ContabilidadeImportError(matches.length ? 409 : 404, matches.length ? 'Número de linha ambíguo; informe o identificador da ocorrência.' : 'Linha não encontrada.', matches.length ? 'AMBIGUOUS_LEGACY_LINE' : 'PREVIEW_ITEM_NOT_FOUND'); selected.push(matches[0]!); }
   }
   return selected;
+}
+function selectOccurrencesPartially<T extends { linha_original?: number; linhaOriginal?: number; identificador_ocorrencia?: string; identificadorOcorrencia?: string }>(rows: T[], selectors: Array<string | number>): Array<T | undefined> {
+  return [...new Set(selectors)].map(selector => {
+    if (typeof selector === 'string') return rows.find(row => (row.identificadorOcorrencia ?? row.identificador_ocorrencia) === selector);
+    const matches = rows.filter(row => (row.linhaOriginal ?? row.linha_original) === selector);
+    return matches.length === 1 ? matches[0] : undefined;
+  });
 }
 type ContabilDecisionValue = { obra?: ContabilObraLink; status: ContabilDespesaCompartilhadaStatus; frotaId?: string | null; duplicateReview?: DuplicateReviewDecision; duplicateCandidateIds?: string[]; duplicateDecision?: 'APROVADA' | 'DESCONSIDERADA'; review?: ContabilReviewDecision };
 
@@ -500,7 +509,6 @@ export async function confirmarContabilidade(token: string, actor?: Authenticate
 function refreshPreviewSummary(preview: ContabilPreview): void {
   preview.categorias = { PECAS_EXTERNAS: 0, SERVICOS_TERCEIRIZADOS: 0, PENDENTE: 0 };
   for (const item of preview.itens) {
-    item.classificacao_financeira = item.classificacao === 'PENDENTE' ? null : item.classificacao;
     preview.categorias[item.classificacao]++;
   }
   const pendingItems = preview.itens.filter(item => item.motivo_pendencia !== null || item.bloqueios_decisao.length > 0 || item.combustivel_status === 'AMBIGUO' || item.despesa_compartilhada_status === 'AGUARDANDO_DECISAO' || (item.destinacao_revisao === 'PENDENTE' && !['AGUARDANDO_DECISAO', 'APROVADA'].includes(item.despesa_compartilhada_status)));
@@ -687,16 +695,17 @@ export async function atribuirFrotaContabilidade(token: string, linhasOriginais:
   return withPreviewTransaction(token, actor, async (stored, client) => {
     const fleet = await client.query<{ id: string; codigo: string; descricao: string | null }>("SELECT id,codigo,descricao FROM frotas WHERE id=$1 AND status='ATIVO' FOR SHARE", [frotaId]);
     if (!fleet.rows[0]) throw new ContabilidadeImportError(400, 'A frota informada não existe ou está inativa.', 'FLEET_NOT_ACTIVE');
-    const selected = selectOccurrences(stored.preview.itens, uniqueLines);
-    if (selected.some(item => !item)) throw new ContabilidadeImportError(404, 'Um ou mais lançamentos não pertencem à prévia.', 'PREVIEW_ITEM_NOT_FOUND');
-    const items = selected as ContabilPreviewItem[];
-    items.forEach(item => assertMutable(item, stored.preview));
-    const blocked = items.find(item => item.bloqueios_decisao.length > 0);
-    if (blocked) throw new ContabilidadeImportError(409, `O lançamento da linha ${blocked.linha_original} possui bloqueios críticos e não pode receber atribuição operacional.`, blocked.bloqueios_decisao[0]!.codigo, blocked.bloqueios_decisao);
-    const forbidden = items.find(item => item.combustivel_status === 'FORA_ESCOPO_COMBUSTIVEL' || item.combustivel_status === 'AMBIGUO' || item.despesa_compartilhada_status !== 'NAO_COMPARTILHADA' || ['ESTOQUE_ALMOXARIFADO', 'FORA_DO_ESCOPO'].includes(item.destinacao_revisao));
-    if (forbidden) throw new ContabilidadeImportError(409, `O lançamento da linha ${forbidden.linha_original} não é elegível para atribuição operacional de frota.`, 'OPERATIONAL_FLEET_ASSIGNMENT_BLOCKED');
-    const unresolved = items.find(item => !operationalClassification(item));
-    if (unresolved) throw new ContabilidadeImportError(409, `A classificação da linha ${unresolved.linha_original} permanece ambígua e exige revisão ADMIN.`, 'CLASSIFICATION_REVIEW_REQUIRED');
+    const selected = selectOccurrencesPartially(stored.preview.itens, uniqueLines);
+    const items: ContabilPreviewItem[] = [];
+    const pendencias: NonNullable<ContabilPreview['atribuicao_lote']>['pendencias'] = [];
+    selected.forEach((item, index) => {
+      const selector = uniqueLines[index]!;
+      if (!item) { pendencias.push({ identificador_ocorrencia: String(selector), linha_original: typeof selector === 'number' ? selector : 0, motivo: 'Lançamento não pertence à prévia.' }); return; }
+      if (stored.preview.encerrada || item.importado_em) { pendencias.push({ identificador_ocorrencia: item.identificador_ocorrencia, linha_original: item.linha_original, motivo: 'Lançamento já confirmado; edição bloqueada.' }); return; }
+      if (item.bloqueios_decisao.length) { pendencias.push({ identificador_ocorrencia: item.identificador_ocorrencia, linha_original: item.linha_original, motivo: item.bloqueios_decisao.map(block => block.mensagem).join(' ') }); return; }
+      if (item.combustivel_status === 'FORA_ESCOPO_COMBUSTIVEL' || item.combustivel_status === 'AMBIGUO' || item.despesa_compartilhada_status !== 'NAO_COMPARTILHADA' || ['ESTOQUE_ALMOXARIFADO', 'FORA_DO_ESCOPO'].includes(item.destinacao_revisao)) { pendencias.push({ identificador_ocorrencia: item.identificador_ocorrencia, linha_original: item.linha_original, motivo: 'Lançamento fora do escopo de atribuição de frota.' }); return; }
+      items.push(item);
+    });
     const before = items.map(item => ({ linha_original: item.linha_original, frota_id: item.frota_id, classificacao: item.classificacao, destinacao_revisao: item.destinacao_revisao, revisao_status: item.revisao_status }));
     for (const item of items) {
       const changedFleet = item.frota_id !== frotaId;
@@ -705,14 +714,16 @@ export async function atribuirFrotaContabilidade(token: string, linhasOriginais:
       item.frota_destino = frotaId;
       item.identificacao_frota = 'MANUAL';
       item.destinacao_revisao = 'APLICACAO_DIRETA_FROTA';
-      const resolvedClassification = operationalClassification(item)!;
-      item.classificacao = resolvedClassification;
-      item.classificacao_financeira = resolvedClassification === 'PENDENTE' ? null : resolvedClassification;
+      const operational = operationalClassification(item);
+      const resolvedClassification: 'PECAS_EXTERNAS' | 'SERVICOS_TERCEIRIZADOS' = operational === 'SERVICOS_TERCEIRIZADOS' ? 'SERVICOS_TERCEIRIZADOS' : 'PECAS_EXTERNAS';
+      if (item.classificacao === 'PENDENTE') item.classificacao = resolvedClassification;
+      item.classificacao_financeira = resolvedClassification;
       item.revisao_status = 'RESOLVIDA';
       item.motivo_pendencia = item.motivo_pendencia?.split(',').filter(reason => reason !== 'FROTA_NAO_IDENTIFICADA' && reason !== 'CLASSIFICACAO_NAO_MAPEADA').join(',') || null;
       await syncContabilObra(item, client, changedFleet);
     }
     refreshPreviewSummary(stored.preview);
+    stored.preview.atribuicao_lote = { tipo: 'FROTA', sucessos: items.map(item => ({ identificador_ocorrencia: item.identificador_ocorrencia, linha_original: item.linha_original })), pendencias };
     await recordAudit({ actor, acao: 'EDITAR', modulo: 'IMPORTACOES_CONTABEIS', entidade: 'previa_contabil_atribuicao_frota', entidadeId: token, dadosAnteriores: before, dadosPosteriores: { linhas_originais: uniqueLines, frota_id: frotaId, frota_codigo: fleet.rows[0]!.codigo, classificacoes_preservadas: items.map(item => ({ linha_original: item.linha_original, classificacao: item.classificacao })) } }, client);
     await savePersistentPreview(stored, actor, client);
     return stored.preview;

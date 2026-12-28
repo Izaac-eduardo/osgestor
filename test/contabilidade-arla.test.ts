@@ -5,8 +5,6 @@ import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import * as XLSX from 'xlsx';
@@ -43,7 +41,13 @@ test('identificação segura por código e descrição, componentes e produtos n
 });
 test('fixture mista de ARLA documenta a regra vigente sem confirmar dados', async () => {
   const filename = '12_FICTICIO_ARLA32_regra_202612.xlsx';
-  const buffer = await readFile(path.resolve('docs/etapa-10/validacao-manual/fixtures', filename));
+  const duplicate = row('Saída', 'FROTA PA901', '15/12/2026', `${run}-duplicate`);
+  const rows = [
+    row('Saída', 'FROTAS DIVERSAS'), row('Saída', 'FROTAS DIVERSAS'), row('Saída', 'FROTAS DIVERSAS'),
+    row('Transferência Origem', ''), row('Transferência Destino', ''), row('Entrada', ''),
+    row('Saída', 'OFICINA/MECANICA', '30/11/2026'), row(), row(), row(), row(), duplicate, duplicate,
+  ];
+  const buffer = workbook(rows);
   const preview = await analisarContabilidade(buffer, filename, { inicio: '2026-11-01', fim: '2026-12-31' }, actor);
   tokens.push(preview.token);
   assert.equal(preview.total, 13);

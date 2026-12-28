@@ -1,6 +1,11 @@
 import { normalizeSearchText } from '../utils/text.js'
 
 export type ContabilFinancialClassification = 'PECAS_EXTERNAS' | 'SERVICOS_TERCEIRIZADOS'
+export type ContabilFinancialImportClassification = ContabilFinancialClassification | 'PENDENTE'
+
+export function financialClassificationForImport(classification: ContabilFinancialImportClassification, existing?: ContabilFinancialClassification | null): ContabilFinancialClassification {
+  return existing ?? (classification === 'PENDENTE' ? 'PECAS_EXTERNAS' : classification)
+}
 
 export type ContabilFinancialResolution = {
   classificacao: ContabilFinancialClassification | null

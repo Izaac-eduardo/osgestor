@@ -15,7 +15,7 @@ import '../styles/maintenance.css'
 
 type ImportSummary = { id: string; tipo: 'IMPORTACAO' | 'PREVIA'; arquivo_nome: string; criado_em?: string | null; atualizado_em?: string | null; usuario?: string | null; status?: string | null; status_label?: string | null; periodo?: { inicio?: string | null; fim?: string | null }; valor_importado?: string | number | null; valor_sem_custo?: string | number | null; valor_elegivel?: string | number | null; total: number; importados: number; desconsiderados: number; pendentes: number }
 type PreviewItem = SharedDecisionItem & AccountingWorkItem & { politica_arla32?: 'SAIDA'|'TRANSFERENCIA'|'NAO_PREVISTA'; incompatibilidade_regra_arla32?: { status:'PENDENTE'|'REGULARIZADA'; politica_atual:string; natureza_anterior:string; destinacao_anterior:string; classificacao_anterior:string; despesa_compartilhada_anterior:string; motivo:string; acao_necessaria:string }; importado_em?: string; frota_inativa?: boolean; situacao_importacao?: string; identificador_ocorrencia?: string; planilha_original?: string; planilha_indice?: number; linha_original: number; produto_original: string | null; subcentro_original: string | null; data_conta: string | null; combustivel_status: string | null; motivo_pendencia: string | null; revisao_status: string; natureza_revisao: string; destinacao_revisao: string; classificacao: string; frota_id: string | null; frota_destino: string | null; identificacao_frota: string; sugestao_revisao: string; fora_periodo_autorizado: boolean; valor_total_invalido: boolean; status_duplicidade?: 'COMPROVADA'|'POSSIVEL'|'NOVO'; linhas_duplicadas?: number[]; correspondencias_anteriores?: Array<{ id: string; arquivo_nome: string; planilha_original: string; linha_original: number; data_conta: string | null; nota_original: string | null; produto_original: string | null; quantidade: string | null; valor_total: string | null }>; duplicado_no_arquivo: boolean; duplicado_em_importacao_anterior: boolean; duplicidade_revisada: boolean; decisao_duplicidade: string | null; bloqueios_decisao: Array<{ codigo: string; mensagem: string }> }
-type Preview = { aviso_regra_arla32?: string;  encerrada?: boolean; progresso?: { importados: number; prontos: number; pendentes: number; desconsiderados: number; valor_importado: string; valor_pronto: string; valor_pendente: string }; confirmacoes?: Array<{ em: string; por: string; linhas: number[]; valor: string }>;  token: string; arquivo_nome: string; hash_arquivo: string; arquivo_ja_importado: boolean; total: number; periodo: { inicio: string; fim: string }; intervalo_observado: { inicio: string | null; fim: string | null }; historico_sem_periodo: number; frotas_identificadas: string[]; duplicados: number; valor_duplicado: string; fora_periodo: number; valor_fora_periodo: string; pendentes: number; valor_pendente_classificacao: string; valor_compartilhado_aguardando: string; valor_excluido_escopo: string; compartilhadas_aguardando: number; compartilhadas_aprovadas: number; compartilhadas_desconsideradas: number; valor_compartilhado_aprovado: string; confirmacao_bloqueada: boolean; total_elegivel: string; itens: PreviewItem[] }
+type Preview = { aviso_regra_arla32?: string; atribuicao_lote?: { tipo: 'FROTA'|'OBRA'; sucessos: Array<{ identificador_ocorrencia: string; linha_original: number }>; pendencias: Array<{ identificador_ocorrencia: string; linha_original: number; motivo: string }> }; encerrada?: boolean; progresso?: { importados: number; prontos: number; pendentes: number; desconsiderados: number; valor_importado: string; valor_pronto: string; valor_pendente: string }; confirmacoes?: Array<{ em: string; por: string; linhas: number[]; valor: string }>;  token: string; arquivo_nome: string; hash_arquivo: string; arquivo_ja_importado: boolean; total: number; periodo: { inicio: string; fim: string }; intervalo_observado: { inicio: string | null; fim: string | null }; historico_sem_periodo: number; frotas_identificadas: string[]; duplicados: number; valor_duplicado: string; fora_periodo: number; valor_fora_periodo: string; pendentes: number; valor_pendente_classificacao: string; valor_compartilhado_aguardando: string; valor_excluido_escopo: string; compartilhadas_aguardando: number; compartilhadas_aprovadas: number; compartilhadas_desconsideradas: number; valor_compartilhado_aprovado: string; confirmacao_bloqueada: boolean; total_elegivel: string; itens: PreviewItem[] }
 type Decision = 'APROVAR' | 'DESCONSIDERAR' | 'AGUARDAR'
 type Draft = {
   token: string
@@ -42,22 +42,6 @@ const historySituationLabel = (item: Record<string, any>): string => item.situac
 const formatDateTime = (value: string): string => { const date = new Date(value); return Number.isNaN(date.getTime()) ? 'Não disponível' : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(date) }
 const workLabel = (id: string | null | undefined, projects: Project[]): string => { const project = projects.find(item => item.id === id); return project ? `${project.codigo} — ${project.nome}` : id || 'Sem obra vinculada' }
 
-type ReviewOption = { label: string; natureza: string; destinacao: string; classificacao: string }
-const reviewOptions: ReadonlyArray<ReviewOption> = [
-  { label: 'Peças e materiais', natureza: 'PECAS_MATERIAIS_MANUTENCAO', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
-  { label: 'Pneus', natureza: 'PNEUS', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
-  { label: 'Óleos e lubrificantes', natureza: 'OLEOS_LUBRIFICANTES', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
-  { label: 'Materiais elétricos', natureza: 'MATERIAIS_ELETRICOS', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
-  { label: 'Ferragens e parafusos', natureza: 'FERRAGENS_PARAFUSOS', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
-  { label: 'Uso e consumo', natureza: 'USO_E_CONSUMO', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
-  { label: 'Serviço terceirizado', natureza: 'SERVICOS_TERCEIRIZADOS', destinacao: 'NAO_APLICAVEL', classificacao: 'SERVICOS_TERCEIRIZADOS' },
-  { label: 'Estoque / almoxarifado', natureza: 'ESTOQUE_ALMOXARIFADO', destinacao: 'ESTOQUE_ALMOXARIFADO', classificacao: 'PENDENTE' },
-  { label: 'Fora do escopo', natureza: 'FORA_ESCOPO', destinacao: 'FORA_DO_ESCOPO', classificacao: 'PENDENTE' }
-]
-const financialReviewOptions: ReadonlyArray<ReviewOption> = [
-  { label: 'Categoria financeira: peças e materiais', natureza: 'PENDENTE', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS' },
-  { label: 'Categoria financeira: serviço terceirizado', natureza: 'SERVICOS_TERCEIRIZADOS', destinacao: 'NAO_APLICAVEL', classificacao: 'SERVICOS_TERCEIRIZADOS' }
-]
 
 const openReviewDialog = (message: string, title: string, prompt = false): Promise<boolean | string | null> => new Promise(resolve => {
   const backdrop = document.createElement('div'); backdrop.className = 'accounting-dialog-backdrop'
@@ -73,12 +57,6 @@ const openReviewDialog = (message: string, title: string, prompt = false): Promi
 
 export function ImportarContabilidadePage() {
   const { isAdmin, user } = useAuth(); const [file, setFile] = useState<File | null>(null); const [periodStart, setPeriodStart] = useState(''); const [periodEnd, setPeriodEnd] = useState(''); const [imports, setImports] = useState<ImportSummary[]>([]); const [historyDetail, setHistoryDetail] = useState<HistoryDetail | null>(null); const [historyProductFilter, setHistoryProductFilter] = useState(''); const [historyFleetFilter, setHistoryFleetFilter] = useState(''); const [historyWorkFilter, setHistoryWorkFilter] = useState(''); const [historySituationFilter, setHistorySituationFilter] = useState('TODOS'); const [preview, setPreview] = useState<Preview | null>(null); const [message, setMessage] = useState(''); const [error, setError] = useState(''); const [historyError, setHistoryError] = useState(''); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [fleets, setFleets] = useState<Fleet[]>([])
-  const [reviewChoices, setReviewChoices] = useState<Record<string, {
-    natureza: string
-    destinacao: string
-    classificacao: string
-    frotaId: string
-  }>>({})
   const [projects,setProjects]=useState<Project[]>([])
   const [workFilter,setWorkFilter]=useState('')
   const [bulkWork,setBulkWork]=useState('')
@@ -115,7 +93,6 @@ export function ImportarContabilidadePage() {
   useEffect(() => {
     setDrafts([])
     setPreview(null)
-    setReviewChoices({})
     setSelectedLines([])
     void loadDrafts()
   }, [user?.id, user?.role])
@@ -128,7 +105,6 @@ export function ImportarContabilidadePage() {
     try {
       const response = await api.get<Preview>(`/contabilidade/importacoes/previas/${token}`)
       setPreview(response.data)
-      setReviewChoices({})
       setSelectedLines([])
       setFile(null)
       setPeriodStart(response.data.periodo.inicio)
@@ -145,7 +121,6 @@ export function ImportarContabilidadePage() {
     if (busy) return
     if (!(await confirmDialog('As revisões registradas serão mantidas. Seleções ainda não salvas serão descartadas. Deseja sair?'))) return
     setPreview(null)
-    setReviewChoices({})
     setFile(null)
     setError('')
     setMessage('Rascunho mantido. Você pode continuar a revisão posteriormente.')
@@ -161,8 +136,7 @@ export function ImportarContabilidadePage() {
       await api.post(`/contabilidade/importacoes/previas/${token}/cancelar`)
       if (preview?.token === token) {
         setPreview(null)
-        setReviewChoices({})
-      }
+        }
       setMessage('Rascunho cancelado.')
       await loadDrafts()
     } catch (failure) {
@@ -180,7 +154,7 @@ export function ImportarContabilidadePage() {
       .then(data => setFleets(data.filter(fleet => fleet.status === 'ATIVO')))
       .catch(() => setError('Não foi possível carregar as frotas para revisão.'))
   }, [])
-  const analyze = async (event: FormEvent) => { event.preventDefault(); if (!file || !periodStart || !periodEnd || busy || preview || !canReviewDrafts) return; const form = new FormData(); form.append('arquivo', file); form.append('periodo_inicio', periodStart); form.append('periodo_fim', periodEnd); setBusy(true); setError(''); try { setPreview((await api.post<Preview>('/contabilidade/importacoes/analisar', form)).data); setReviewChoices({}); setMessage('Arquivo analisado. Rascunho salvo no servidor. Nenhum custo foi importado.'); await loadDrafts() } catch (failure) { setError(getImportDecisionErrorMessage(failure, 'Não foi possível analisar o arquivo.')) } finally { setBusy(false) } }
+  const analyze = async (event: FormEvent) => { event.preventDefault(); if (!file || !periodStart || !periodEnd || busy || preview || !canReviewDrafts) return; const form = new FormData(); form.append('arquivo', file); form.append('periodo_inicio', periodStart); form.append('periodo_fim', periodEnd); setBusy(true); setError(''); try { setPreview((await api.post<Preview>('/contabilidade/importacoes/analisar', form)).data); setMessage('Arquivo analisado. Rascunho salvo no servidor. Nenhum custo foi importado.'); await loadDrafts() } catch (failure) { setError(getImportDecisionErrorMessage(failure, 'Não foi possível analisar o arquivo.')) } finally { setBusy(false) } }
   const decide = async (item: PreviewItem, decisao: Decision) => { if (!preview || busy || item.bloqueios_decisao.length) return; setBusy(true); try { setPreview((await api.patch<Preview>(`/contabilidade/importacoes/${preview.token}/itens/${occurrenceKey(item)}/decisao`, { decisao })).data); await loadDrafts() } catch (failure) { setError(getImportDecisionErrorMessage(failure, 'Não foi possível registrar a decisão.')) } finally { setBusy(false) } }
   const reviewDuplicate = async (item: PreviewItem, decision: Decision) => { if (!preview || busy || !isAdmin) return; setBusy(true); setError(''); try { setPreview((await api.patch<Preview>(`/contabilidade/importacoes/${preview.token}/itens/${occurrenceKey(item)}/revisar-duplicidade`, { decisao: decision })).data); setMessage(decision === 'APROVAR' ? 'Ocorrência incluída após revisão ADMIN.' : 'Ocorrência desconsiderada após revisão ADMIN.'); await loadDrafts() } catch (failure) { setError(getImportDecisionErrorMessage(failure, 'Não foi possível registrar a decisão da possível repetição.')) } finally { setBusy(false) } }
   const reviewDuplicatesBulk = async (decision: 'APROVAR' | 'DESCONSIDERAR') => {
@@ -191,30 +165,6 @@ export function ImportarContabilidadePage() {
     catch (failure) { setError(getImportDecisionErrorMessage(failure, 'Não foi possível registrar as decisões em lote.')) }
     finally { setBusy(false) }
   }
-  const updateReviewChoice = (
-    item: PreviewItem,
-    changes: Partial<{
-      natureza: string
-      destinacao: string
-      classificacao: string
-      frotaId: string
-    }>
-  ) => {
-    setReviewChoices(previous => ({
-      ...previous,
-      [occurrenceKey(item)]: {
-        ...{
-          natureza: item.natureza_revisao || 'PENDENTE',
-          destinacao: item.destinacao_revisao || 'PENDENTE',
-          classificacao: item.classificacao || 'PENDENTE',
-          frotaId: item.frota_id || ''
-        },
-        ...previous[occurrenceKey(item)],
-        ...changes
-      }
-    }))
-  }
-
   const reviewClassification = async (
     item: PreviewItem,
     natureza: string,
@@ -262,12 +212,12 @@ export function ImportarContabilidadePage() {
     setBusy(true); setError('')
     try {
       setPreview((await api.post<Preview>(`/contabilidade/importacoes/${preview.token}/confirmar-prontos`)).data)
-      setSelectedLines([]); setReviewChoices({})
+      setSelectedLines([])
       setMessage('Confirmação registrada. O progresso e as pendências foram atualizados.')
       await load(); await loadDrafts()
     } catch (failure) { setError(getImportDecisionErrorMessage(failure, 'Não foi possível importar os lançamentos prontos.')) } finally { setBusy(false) }
   }
-  const canAssignFleet = (item: PreviewItem): boolean => !preview?.encerrada && !item.importado_em && !hasPossibleDuplicate(item) && item.bloqueios_decisao.length === 0 && item.combustivel_status !== 'AMBIGUO' && item.combustivel_status !== 'FORA_ESCOPO_COMBUSTIVEL' && item.despesa_compartilhada_status === 'NAO_COMPARTILHADA' && !['ESTOQUE_ALMOXARIFADO', 'FORA_DO_ESCOPO'].includes(item.destinacao_revisao) && ['PECAS_MATERIAIS_MANUTENCAO', 'PNEUS', 'OLEOS_LUBRIFICANTES', 'MATERIAIS_ELETRICOS', 'FERRAGENS_PARAFUSOS', 'USO_E_CONSUMO', 'SERVICOS_TERCEIRIZADOS'].includes(item.natureza_revisao)
+  const canAssignFleet = (item: PreviewItem): boolean => !preview?.encerrada && !item.importado_em && !hasPossibleDuplicate(item) && item.bloqueios_decisao.length === 0 && item.combustivel_status !== 'AMBIGUO' && item.combustivel_status !== 'FORA_ESCOPO_COMBUSTIVEL' && item.despesa_compartilhada_status === 'NAO_COMPARTILHADA' && !['ESTOQUE_ALMOXARIFADO', 'FORA_DO_ESCOPO'].includes(item.destinacao_revisao)
   const visibleItems = preview?.itens.filter(item => (!sheetFilter || item.planilha_original === sheetFilter) && (!workFilter || (workFilter === 'SEM_OBRA' ? !item.obra_id : item.obra_id === workFilter)) && (!subcenterFilter || (item.subcentro_original ?? '').toLocaleLowerCase().includes(subcenterFilter.toLocaleLowerCase())) && (!productFilter || (item.produto_original ?? '').toLocaleLowerCase().includes(productFilter.toLocaleLowerCase())) && (reviewStatusFilter === 'TODOS' || (['IMPORTADO', 'PRONTO', 'DESCONSIDERADO'].includes(reviewStatusFilter) ? item.situacao_importacao === reviewStatusFilter : reviewStatusFilter === 'BLOQUEADA' ? item.bloqueios_decisao.length > 0 : reviewStatusFilter === 'PENDENTE' ? item.situacao_importacao === 'PENDENTE' : reviewStatusFilter === 'POSSIVEIS_REPETICOES' ? hasPossibleDuplicate(item) : reviewStatusFilter === 'RESOLVIDA' ? item.revisao_status === 'RESOLVIDA' : canAssignFleet(item)))) ?? []
   const canSelectWork = (item: PreviewItem) => !preview?.encerrada && !item.importado_em && item.obra_obrigatoria !== false && item.bloqueios_decisao.length === 0
   const selectableItems = visibleItems.filter(item=>!hasPossibleDuplicate(item) && (canAssignFleet(item)||canSelectWork(item)))
@@ -293,8 +243,9 @@ export function ImportarContabilidadePage() {
     if (!preview || !selectedFleetId || selectedLines.length === 0 || busy) return
     setBusy(true); setError('')
     try {
-      setPreview((await api.patch<Preview>(`/contabilidade/importacoes/${preview.token}/itens/frota`, { identificadores_ocorrencia: selectedLines, frota_id: selectedFleetId })).data)
-      setSelectedLines([]); setMessage(`${selectedLines.length} lançamento(s) atribuído(s) à frota selecionada.`)
+      const result = (await api.patch<Preview>(`/contabilidade/importacoes/${preview.token}/itens/frota`, { identificadores_ocorrencia: selectedLines, frota_id: selectedFleetId })).data
+      setPreview(result)
+      setSelectedLines([]); setMessage(`${result.atribuicao_lote?.sucessos.length ?? 0} lançamento(s) atribuído(s); ${result.atribuicao_lote?.pendencias.length ?? 0} pendência(s) individual(is).`)
       await loadDrafts()
     } catch (failure) { setError(getImportDecisionErrorMessage(failure, 'Não foi possível atribuir a frota aos lançamentos selecionados.')) } finally { setBusy(false) }
   }
@@ -353,16 +304,8 @@ export function ImportarContabilidadePage() {
         </div>}
     </section>}
     {preview && <section className="maintenance-panel"><header><h2>Prévia — {preview.arquivo_nome}</h2><button type="button" className="button" disabled={busy} onClick={() => void leaveDraft()}>Salvar e sair</button>{(readyCount > 0 || canCloseWithoutCost) && <button type="button" className="button button--primary" disabled={busy || preview.encerrada || preview.arquivo_ja_importado} onClick={() => void confirm()}>{canCloseWithoutCost ? 'Encerrar revisão sem custo' : 'Importar lançamentos prontos'}</button>}</header><p>Competência informada: {formatDate(preview.periodo.inicio)} a {formatDate(preview.periodo.fim)}. Datas no arquivo: {formatDate(preview.intervalo_observado.inicio)} a {formatDate(preview.intervalo_observado.fim)}.</p><p>Pendentes: {preview.pendentes} · Total elegível: {formatCurrency(Number(preview.total_elegivel))}</p><p>Classificação pendente: {formatCurrency(Number(preview.valor_pendente_classificacao))} · Compartilhadas aguardando: {formatCurrency(Number(preview.valor_compartilhado_aguardando))} · Fora do escopo: {formatCurrency(Number(preview.valor_excluido_escopo))}</p><p>Compartilhadas: {preview.compartilhadas_aguardando} aguardando · {preview.compartilhadas_aprovadas} aprovadas · {preview.compartilhadas_desconsideradas} desconsideradas</p>{preview.confirmacao_bloqueada && <p className="maintenance-warning">Há pendências individuais. Os lançamentos prontos podem ser importados separadamente.</p>}{preview.arquivo_ja_importado && <p className="maintenance-warning">Este arquivo já consta no histórico; a confirmação está bloqueada.</p>}{preview.historico_sem_periodo > 0 && <p className="maintenance-warning">Há {preview.historico_sem_periodo} importação(ões) anterior(es) sem período contábil.</p>}{preview.fora_periodo > 0 && <p className="maintenance-warning">{preview.fora_periodo} lançamento(s) têm Data Conta ausente ou fora do intervalo informado.</p>}
-      {critical.length > 0 && <section aria-labelledby="accounting-critical-title"><h3 id="accounting-critical-title">Inconsistências críticas ({critical.length})</h3><p>A confirmação permanece bloqueada até que os controles administrativos ou financeiros aplicáveis sejam resolvidos.</p><div className="maintenance-table-wrap"><table><thead><tr><th>Aba / linha</th><th>Produto</th><th>Subcentro</th><th>Motivo</th><th>Ações</th></tr></thead><tbody>{critical.map(item => {
+      {preview.atribuicao_lote && <details className="accounting-collapsible" open><summary>Atribuição em lote: {preview.atribuicao_lote.sucessos.length} sucesso(s), {preview.atribuicao_lote.pendencias.length} pendência(s)</summary>{preview.atribuicao_lote.sucessos.map(item => <p key={`success-${item.identificador_ocorrencia}`}>Linha {item.linha_original}: atribuição concluída.</p>)}{preview.atribuicao_lote.pendencias.map(item => <p key={`pending-${item.identificador_ocorrencia}`}>Linha {item.linha_original}: {item.motivo}</p>)}</details>}{critical.length > 0 && <section aria-labelledby="accounting-critical-title"><h3 id="accounting-critical-title">Inconsistências críticas ({critical.length})</h3><p>A confirmação permanece bloqueada até que os controles administrativos ou financeiros aplicáveis sejam resolvidos.</p><div className="maintenance-table-wrap"><table><thead><tr><th>Aba / linha</th><th>Produto</th><th>Subcentro</th><th>Motivo</th><th>Ações</th></tr></thead><tbody>{critical.map(item => {
         const duplicateInfo = item as PreviewItem & { nota_original?: string | null; controle_original?: string | null; quantidade?: number | null; correspondencias_anteriores?: Array<{ id: string; arquivo_nome: string; planilha_original: string; linha_original: number; data_conta: string | null; nota_original: string | null; produto_original: string | null; quantidade: string | null; valor_total: string | null }> }
-        const availableReviewOptions = item.natureza_revisao === 'PENDENTE' ? financialReviewOptions : reviewOptions
-        const choice = reviewChoices[occurrenceKey(item)]
-        const selected = availableReviewOptions.find(option =>
-          option.natureza === choice?.natureza &&
-          option.destinacao === choice?.destinacao &&
-          option.classificacao === choice?.classificacao
-        )
-        const fleetId = choice?.frotaId ?? item.frota_id ?? ''
         const blocked = item.bloqueios_decisao.some(block => block.codigo !== 'ARLA_RULE_REVIEW_REQUIRED') || item.combustivel_status === 'AMBIGUO'
         return <tr key={occurrenceKey(item)}>
           <td>{item.planilha_original ? `${item.planilha_original} · ` : ''}{item.linha_original}</td>
@@ -384,48 +327,7 @@ export function ImportarContabilidadePage() {
                 onClick={() => void reviewDuplicate(item, 'DESCONSIDERAR')}
               >Desconsiderar</button>
             </>}
-            {isAdmin && item.incompatibilidade_regra_arla32?.status === 'PENDENTE' && item.politica_arla32 === 'TRANSFERENCIA' ? <button type="button" className="button button--primary" disabled={busy} onClick={() => void reviewClassification(item, 'FORA_ESCOPO', 'FORA_DO_ESCOPO', 'PENDENTE')}>Desconsiderar transferência</button> : isAdmin && !blocked ? <>
-              <select
-                aria-label={`Classificação da linha ${item.linha_original}`}
-                value={selected ? availableReviewOptions.indexOf(selected).toString() : ''}
-                disabled={busy}
-                onChange={event => {
-                  const option = availableReviewOptions[Number(event.target.value)]
-                  if (option) updateReviewChoice(item, {
-                    natureza: option.natureza,
-                    destinacao: option.destinacao,
-                    classificacao: option.classificacao
-                  })
-                }}
-              >
-                <option value="">Selecione a classificação</option>
-                {availableReviewOptions.map((option, index) =>
-                  <option key={option.natureza} value={index}>{option.label}</option>
-                )}
-              </select>
-              {selected?.destinacao === 'APLICACAO_DIRETA_FROTA' && <select
-                aria-label={`Frota da linha ${item.linha_original}`}
-                value={fleetId}
-                disabled={busy}
-                onChange={event => updateReviewChoice(item, { frotaId: event.target.value })}
-              >
-                <option value="">Selecione a frota</option>
-                {fleets.map(fleet =>
-                  <option key={fleet.id} value={fleet.id}>
-                    {fleet.codigo} — {fleet.descricao || fleet.placa || 'Sem descrição'}
-                  </option>
-                )}
-              </select>}
-              <button type="button" className="button button--primary"
-                disabled={busy || !selected || (selected.destinacao === 'APLICACAO_DIRETA_FROTA' && !fleetId)}
-                onClick={() => {
-                  if (selected) void reviewClassification(
-                    item, selected.natureza, selected.destinacao,
-                    selected.classificacao, fleetId || undefined
-                  )
-                }}
-              >Salvar revisão</button>
-            </> : <span>{blocked ? 'Exige tratamento específico' : 'Revisão administrativa necessária'}</span>}
+            {isAdmin && item.incompatibilidade_regra_arla32?.status === 'PENDENTE' && item.politica_arla32 === 'TRANSFERENCIA' ? <button type="button" className="button button--primary" disabled={busy} onClick={() => void reviewClassification(item, 'FORA_ESCOPO', 'FORA_DO_ESCOPO', 'PENDENTE')}>Desconsiderar transferência</button> : <span>{blocked ? 'Exige tratamento específico' : 'Sem revisão classificatória necessária'}</span>}
           </td>
         </tr>
       })}</tbody></table></div></section>}

@@ -59,7 +59,9 @@ test('duas confirmações, idempotência, totais e bloqueio de edição/cancelam
   assert.deepEqual(await total(id), { n: 1, valor: '10.00' });
   assert.equal((await snapshot(preview.token)).status, 'PARCIALMENTE_IMPORTADA');
   await confirmarContabilidadeProntos(preview.token, actor);
-  await assert.rejects(() => atribuirFrotaContabilidade(preview.token, [2], fleetId, actor), /já confirmado/);
+  const protectedBatch = await atribuirFrotaContabilidade(preview.token, [2], fleetId, actor);
+  assert.equal(protectedBatch.atribuicao_lote?.sucessos.length, 0);
+  assert.equal(protectedBatch.atribuicao_lote?.pendencias[0]?.linha_original, 2);
   await assert.rejects(() => revisarItemContabil(preview.token, 2, {}, actor), /já confirmado/);
   await assert.rejects(() => cancelContabilidadePreview(preview.token, actor));
   await atribuirFrotaContabilidade(preview.token, [3], fleetId, actor);
@@ -242,7 +244,9 @@ test('multi-sheet occurrences retain distinct identity and reject ambiguous lega
   assert.deepEqual(preview.itens.map(item => [item.identificador_ocorrencia, item.planilha_original, item.linha_original]), [
     ['aba-0-linha-2', 'Obra A', 2], ['aba-1-linha-2', 'Obra B', 2],
   ]);
-  await assert.rejects(() => atribuirFrotaContabilidade(preview.token, [2], fleetId, actor), /ambígu/);
+  const ambiguousBatch = await atribuirFrotaContabilidade(preview.token, [2], fleetId, actor);
+  assert.equal(ambiguousBatch.atribuicao_lote?.sucessos.length, 0);
+  assert.equal(ambiguousBatch.atribuicao_lote?.pendencias[0]?.linha_original, 2);
   const before = preview.itens.map(item => item.frota_id);
   const afterOne = await atribuirFrotaContabilidade(preview.token, ['aba-1-linha-2'], fleetId, actor);
   assert.equal(afterOne.itens[0]!.frota_id, before[0]);
