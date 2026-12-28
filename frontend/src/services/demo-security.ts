@@ -1,5 +1,14 @@
 export type DemoEnvironment = Record<string, unknown>
 
+export const vercelObservabilityEnvironmentKey = 'VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG'
+
+/** Removes only Vercel's build-time observability payload; all other external keys remain blocked. */
+export function removeVercelObservabilityEnvironment(environment: DemoEnvironment): DemoEnvironment {
+  const sanitized = { ...environment }
+  delete sanitized[vercelObservabilityEnvironmentKey]
+  return sanitized
+}
+
 const forbiddenEnvironmentKeys = new Set([
   'VITE_API_URL',
   'OSGESTOR_API_TARGET',

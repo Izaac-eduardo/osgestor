@@ -8,11 +8,38 @@ import test from 'node:test'
 import axios from 'axios'
 import { createDemoApiClient } from './demo-api-client.js'
 import { demoAdapter } from './demo-data.js'
-import { assertDemoEnvironment, assertDemoMode } from './demo-security.js'
+import { assertDemoEnvironment, assertDemoMode, removeVercelObservabilityEnvironment, vercelObservabilityEnvironmentKey } from './demo-security.js'
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const sourceRoot = join(frontendRoot, 'src')
 const artifactVerifier = join(frontendRoot, 'scripts', 'verify-demo-artifacts.mjs')
+
+test('remove somente a observabilidade injetada pela Vercel e mantém os demais bloqueios', () => {
+  const vercelEnvironment = {
+    MODE: 'demo',
+    [vercelObservabilityEnvironmentKey]: '{"sentinel":"must-not-bundle"}',
+    VITE_VERCEL_OTHER_SETTING: 'must-still-fail',
+  }
+  const sanitized = removeVercelObservabilityEnvironment(vercelEnvironment)
+  assert.equal(sanitized[vercelObservabilityEnvironmentKey], undefined)
+  assert.equal(sanitized.VITE_VERCEL_OTHER_SETTING, 'must-still-fail')
+  assert.throws(() => assertDemoEnvironment(sanitized), /VITE_VERCEL_OTHER_SETTING/)
+  assert.equal(vercelEnvironment[vercelObservabilityEnvironmentKey], '{"sentinel":"must-not-bundle"}')
+})
+
+test('build DEMO reproduz ambiente Vercel e não incorpora observabilidade no bundle', () => {
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+  const sentinel = 'VercelObservabilitySentinel_DoNotBundle_9f7a'
+  const result = spawnSync(npm, ['run', 'build:demo'], {
+    cwd: frontendRoot,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    env: { ...process.env, [vercelObservabilityEnvironmentKey]: `{"sentinel":"${sentinel}"}` },
+  })
+  assert.equal(result.status, 0, result.stderr || result.stdout)
+  const bundle = sourceFiles(join(frontendRoot, 'dist')).filter(path => /\.js$/.test(path)).map(path => readFileSync(path, 'utf8')).join('\n')
+  assert.doesNotMatch(bundle, new RegExp(sentinel))
+})
 
 test('DEMO exige modo explícito e rejeita configuração de serviços externos', () => {
   assert.doesNotThrow(() => assertDemoMode('demo'))
