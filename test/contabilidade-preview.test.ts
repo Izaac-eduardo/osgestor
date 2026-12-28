@@ -2,7 +2,7 @@ import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import * as XLSX from 'xlsx';
-import { analisarContabilidade, confirmarContabilidade, revisarItemContabil, atribuirObraContabilidade } from '../src/services/contabilidade-import.service.js';
+import { analisarContabilidade, confirmarContabilidade, atribuirFrotaContabilidade, atribuirObraContabilidade } from '../src/services/contabilidade-import.service.js';
 import { pool } from '../src/config/database.js';
 
 function workbook(): Buffer {
@@ -44,12 +44,15 @@ test('produto desconhecido com plano desconhecido recebe decisão financeira sem
   const preview = await analisarContabilidade(unknownPlanWorkbook('PLANO NÃO MAPEADO'), 'unknown-plan-financial-review.xlsx', { inicio: '2026-11-01', fim: '2026-11-30' }, actor);
   assert.equal(preview.itens[0]?.natureza_revisao, 'PENDENTE');
   assert.equal(preview.itens[0]?.classificacao, 'PENDENTE');
-  await revisarItemContabil(preview.token, 'aba-0-linha-2', { natureza: 'PENDENTE', destinacao: 'APLICACAO_DIRETA_FROTA', classificacao: 'PECAS_EXTERNAS', frota_id: fleet.id, justificativa: 'Categoria financeira determinada pela revisão administrativa.' }, actor);
-  const reviewed = await atribuirObraContabilidade(preview.token, { identificadores_ocorrencia: ['aba-0-linha-2'], obra_id: work }, actor);
-  assert.equal(reviewed.itens[0]?.natureza_revisao, 'PENDENTE');
-  assert.equal(reviewed.itens[0]?.classificacao_financeira, 'PECAS_EXTERNAS');
-  assert.equal(reviewed.progresso?.prontos, 1);
-  assert.equal(reviewed.progresso?.valor_pronto, '322.84');
+  const assignedFleet = await atribuirFrotaContabilidade(preview.token, ['aba-0-linha-2'], fleet.id, actor);
+  const assignedWork = await atribuirObraContabilidade(preview.token, { identificadores_ocorrencia: ['aba-0-linha-2'], obra_id: work }, actor);
+  assert.equal(assignedWork.itens[0]?.natureza_revisao, 'PENDENTE');
+  assert.equal(assignedWork.itens[0]?.classificacao_financeira, 'PECAS_EXTERNAS');
+  assert.equal(assignedWork.itens[0]?.frota_id, fleet.id);
+  assert.equal(assignedWork.itens[0]?.obra_id, work);
+  assert.equal(assignedFleet.atribuicao_lote?.sucessos.length, 1);
+  assert.equal(assignedWork.progresso?.prontos, 1);
+  assert.equal(assignedWork.progresso?.valor_pronto, '322.84');
   await pool.query("DELETE FROM previas_contabeis WHERE arquivo_nome='unknown-plan-financial-review.xlsx'");
   await pool.query("DELETE FROM obras WHERE id=$1", [work]);
 });
