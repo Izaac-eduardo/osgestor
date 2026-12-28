@@ -4,16 +4,17 @@ import test, { after, before } from 'node:test';
 import * as XLSX from 'xlsx';
 import { pool } from '../src/config/database.js';
 import { analyze, confirm } from '../src/controllers/contabilidade-import.controller.js';
-import { listContabilidadePreviews, getContabilidadePreview, cancelContabilidadePreview, confirmarContabilidade, ContabilidadeImportError, revisarDuplicidadeContabil, decidirDespesaCompartilhada } from '../src/services/contabilidade-import.service.js';
+import { listContabilidadePreviews, getContabilidadePreview, cancelContabilidadePreview, confirmarContabilidade, confirmarContabilidadeProntos, ContabilidadeImportError, revisarDuplicidadeContabil, decidirDespesaCompartilhada } from '../src/services/contabilidade-import.service.js';
 import type { AuthenticatedRequestUser } from '../src/types/auth.js';
 import { parseContabilidade } from '../src/imports/contabilidade.js';
 
 const expectedDatabase = process.env.CONTABILIDADE_TEST_DATABASE;
+const admin = { id: null, username: 'accounting-duplicate-test-admin', role: 'ADMIN', status: 'ATIVO' } as unknown as AuthenticatedRequestUser;
 if (!expectedDatabase) throw new Error('Defina CONTABILIDADE_TEST_DATABASE para executar somente no banco descartável.');
 
 const requestFor = (buffer: Buffer, name: string) => ({ file: { buffer, originalname: name }, body: { periodo_inicio: '2026-11-01', periodo_fim: '2026-11-30' } }) as never;
 function responseCapture() { let body: any; let statusCode = 200; return { response: { status(code: number) { statusCode = code; return this; }, json(value: unknown) { body = value; return this; } } as never, get: () => ({ statusCode, body }) }; }
-function workbook(subcentro = 'TMP01', values = ['10,00', '20,00'], dates = ['05/11/2026 00:00', '06/11/2026 00:00']): Buffer { const sheet = XLSX.utils.aoa_to_sheet([['Controle', 'Data Conta', 'Total', 'SubCentro', 'Tipo de Movimentacao', 'Plano de Contas', 'Produto'], ['T1', dates[0], values[0], subcentro, 'Saida', 'CUSTO PECAS / OFICINA', `Teste ${dates[0]}`], ['T2', dates[1], values[1], subcentro, 'Saida', 'CUSTO SERVICOS', `Teste ${dates[1]}`]]); const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'Relatorio'); return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer; }
+function workbook(subcentro = 'TMP01', values = ['10,00', '20,00'], dates = ['05/11/2026 00:00', '06/11/2026 00:00'], controls = ['T1', 'T2']): Buffer { const sheet = XLSX.utils.aoa_to_sheet([['Controle', 'Data Conta', 'Total', 'SubCentro', 'Tipo de Movimentacao', 'Plano de Contas', 'Produto'], [controls[0], dates[0], values[0], subcentro, 'Saida', 'CUSTO PECAS / OFICINA', `Teste ${dates[0]}`], [controls[1], dates[1], values[1], subcentro, 'Saida', 'CUSTO SERVICOS', `Teste ${dates[1]}`]]); const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'Relatorio'); return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer; }
 function reorderedWorkbook(): Buffer { const sheet = XLSX.utils.aoa_to_sheet([['Controle', 'Data Conta', 'Total', 'SubCentro', 'Tipo de Movimentacao', 'Plano de Contas', 'Produto'], ['T2', '06/11/2026 00:00', '20,00', 'TMP01', 'Saida', 'CUSTO SERVICOS', 'Teste 06/11/2026 00:00'], ['T1', '05/11/2026 00:00', '10,00', 'TMP01', 'Saida', 'CUSTO PECAS / OFICINA', 'Teste 05/11/2026 00:00']]); const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'Relatorio'); return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer; }
 function duplicateWorkbook(date = '05/05/2027'): Buffer { const sheet = XLSX.utils.aoa_to_sheet([['Data Conta', 'Nro Nota', 'Cod Produto', 'Produto', 'Quantidade', 'Valor Unitario', 'Total', 'SubCentro', 'Plano de Contas', 'Tipo Movimentacao'], [date, 'D1', 'P1', `PALHETA TESTE ${date}`, '1', '140,00', '140,00', 'FROTAS DIVERSAS', 'CUSTO PECAS / OFICINA', 'Saida'], [date, 'D1', 'P1', `PALHETA TESTE ${date}`, '1', '140,00', '140,00', 'FROTAS DIVERSAS', 'CUSTO PECAS / OFICINA', 'Saida']]); const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'Relatorio'); return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer; }
 function duplicateWithInvalidValueWorkbook(): Buffer { const sheet = XLSX.utils.aoa_to_sheet([['Data Conta', 'Nro Nota', 'Cod Produto', 'Produto', 'Quantidade', 'Valor Unitario', 'Total', 'SubCentro', 'Plano de Contas', 'Tipo Movimentacao'], ['05/06/2027', 'D2', 'P2', 'PALHETA REPETIDA', '1', '140,00', 'valor ruim', 'FROTAS DIVERSAS', 'CUSTO PECAS / OFICINA', 'Saida'], ['05/06/2027', 'D2', 'P2', 'PALHETA REPETIDA', '1', '140,00', 'valor ruim', 'FROTAS DIVERSAS', 'CUSTO PECAS / OFICINA', 'Saida']]); const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'Relatorio'); return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer; }
@@ -31,7 +32,7 @@ const assertNoPartialImport = async (fileName: string, fingerprints: string[]) =
   assert.deepEqual(await countForFile(fileName), { imports: 0, items: 0, audits: 0 });
   assert.equal((await pool.query('SELECT count(*)::int AS total FROM lancamentos_contabeis WHERE fingerprint = ANY($1::char(64)[])', [fingerprints])).rows[0]!.total, 0);
 };
-before(async () => { const db = (await pool.query<{ current_database: string }>('SELECT current_database()')).rows[0]?.current_database; assert.equal(db, expectedDatabase); await pool.query("DELETE FROM previas_contabeis WHERE arquivo_nome LIKE 'transacional-%'"); await pool.query('DROP TRIGGER IF EXISTS fail_contabil_insert_trigger ON lancamentos_contabeis'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_insert()'); await pool.query('DELETE FROM lancamentos_contabeis WHERE importacao_id IN (SELECT id FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\')'); await pool.query('DELETE FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\''); await pool.query('DELETE FROM frotas WHERE prefixo_frota_id IN (SELECT id FROM prefixos_frota WHERE codigo=\'TMP\')'); await pool.query("DELETE FROM prefixos_frota WHERE codigo='TMP'"); fleetId = (await pool.query<{ id: string }>(`INSERT INTO prefixos_frota(codigo,descricao) VALUES('TMP','Temporário') RETURNING id`)).rows[0]!.id; fleetId = (await pool.query<{ id: string }>(`INSERT INTO frotas(prefixo_frota_id,numero,codigo,descricao) VALUES($1,'01','TMP01','Temporária') RETURNING id`, [fleetId])).rows[0]!.id; });
+before(async () => { const db = (await pool.query<{ current_database: string }>('SELECT current_database()')).rows[0]?.current_database; assert.equal(db, expectedDatabase); await pool.query("DELETE FROM previas_contabeis WHERE arquivo_nome LIKE 'transacional-%'"); await pool.query('DROP TRIGGER IF EXISTS fail_contabil_insert_trigger ON lancamentos_contabeis'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_insert()'); await pool.query('DELETE FROM lancamentos_contabeis_revisoes WHERE importacao_id IN (SELECT id FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\')'); await pool.query('DELETE FROM lancamentos_contabeis WHERE importacao_id IN (SELECT id FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\')'); await pool.query('DELETE FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\''); await pool.query('DELETE FROM frotas WHERE prefixo_frota_id IN (SELECT id FROM prefixos_frota WHERE codigo=\'TMP\')'); await pool.query("DELETE FROM prefixos_frota WHERE codigo='TMP'"); fleetId = (await pool.query<{ id: string }>(`INSERT INTO prefixos_frota(codigo,descricao) VALUES('TMP','Temporário') RETURNING id`)).rows[0]!.id; fleetId = (await pool.query<{ id: string }>(`INSERT INTO frotas(prefixo_frota_id,numero,codigo,descricao) VALUES($1,'01','TMP01','Temporária') RETURNING id`, [fleetId])).rows[0]!.id; });
 
 before(async () => { await pool.query(`INSERT INTO frota_identificadores_externos(frota_id,origem,identificador,identificador_normalizado) SELECT id,'CONTABILIDADE','TMP01','TMP01' FROM frotas WHERE codigo='TMP01' ON CONFLICT DO NOTHING`); });
 
@@ -62,6 +63,92 @@ test('falha na auditoria reverte dados e permite nova tentativa válida', async 
   await pool.query('DROP TRIGGER IF EXISTS fail_contabil_audit_trigger ON auditoria'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_audit()'); await pool.query(`CREATE FUNCTION fail_contabil_audit() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'falha controlada na auditoria'; END$$`); await pool.query("CREATE TRIGGER fail_contabil_audit_trigger BEFORE INSERT ON auditoria FOR EACH ROW WHEN (NEW.modulo='IMPORTACOES_CONTABEIS') EXECUTE FUNCTION fail_contabil_audit()");
   await assert.rejects(() => confirmarContabilidade(preview.token)); await pool.query('DROP TRIGGER fail_contabil_audit_trigger ON auditoria'); await pool.query('DROP FUNCTION fail_contabil_audit()'); await assertNoPartialImport(fileName, parseContabilidade(source).map(row => row.fingerprint));
   const retry = await confirmarContabilidade(preview.token); assert.equal(retry.total, 2); assert.equal((await pool.query('SELECT count(*)::int total FROM lancamentos_contabeis WHERE importacao_id=$1', [retry.id])).rows[0]!.total, 2);
+});
+
+test('exact fingerprint blocks only its row and imports the other ready item', async () => {
+  const period = { inicio: '2034-06-01', fim: '2034-06-30' };
+  const dates = ['05/06/2034', '06/06/2034'];
+  const prior = await analisarContabilidade(workbook('TMP01', ['110,00', '120,00'], dates), 'transacional-fingerprint-anterior.xlsx', period, admin);
+  const priorImport = await confirmarContabilidade(prior.token, admin);
+  const priorRows = (await pool.query<{ linha_original: number; fingerprint: string; valor_total: string; frota_id: string | null; obra_id: string | null }>('SELECT linha_original,fingerprint,valor_total::text,frota_id,obra_id FROM lancamentos_contabeis WHERE importacao_id=$1 ORDER BY linha_original', [priorImport.id])).rows;
+  assert.equal(priorRows.length, 2);
+  const later = await analisarContabilidade(workbook('TMP01', ['110,00', '130,00'], dates), 'transacional-fingerprint-posterior.xlsx', period, admin);
+  const resumed = await getContabilidadePreview(later.token, admin);
+  const conflict = resumed.itens.find(item => item.linha_original === 2)!;
+  assert.equal(conflict.status_duplicidade, 'COMPROVADA');
+  assert.equal(conflict.correspondencias_anteriores[0]?.tipo_correspondencia, 'FINGERPRINT');
+  assert.equal(conflict.correspondencias_anteriores[0]?.importacao_id, priorImport.id);
+  assert.equal(conflict.correspondencias_anteriores[0]?.arquivo_nome, 'transacional-fingerprint-anterior.xlsx');
+  assert.equal(conflict.correspondencias_anteriores[0]?.linha_original, 2);
+  assert.equal(resumed.progresso?.prontos, 1);
+  assert.equal(resumed.progresso?.pendentes, 1);
+  await assert.rejects(() => revisarDuplicidadeContabil(later.token, conflict.identificador_ocorrencia, 'APROVAR', null, admin), (error: unknown) => error instanceof ContabilidadeImportError && error.code === 'FINGERPRINT_ALREADY_IMPORTED');
+  await assert.rejects(() => confirmarContabilidade(later.token, admin), (error: unknown) => error instanceof ContabilidadeImportError && error.code === 'DUPLICATE_IN_PREVIOUS_IMPORT');
+  const confirmed = await confirmarContabilidadeProntos(later.token, admin);
+  assert.equal(confirmed.progresso?.importados, 1);
+  assert.equal(confirmed.progresso?.prontos, 0);
+  assert.equal(confirmed.progresso?.pendentes, 1);
+  assert.equal(confirmed.itens.find(item => item.linha_original === 2)?.situacao_importacao, 'PENDENTE');
+  const inserted = (await pool.query<{ linha_original: number; valor_total: string; frota_id: string | null; obra_id: string | null }>('SELECT linha_original,valor_total::text,frota_id,obra_id FROM lancamentos_contabeis WHERE importacao_id=$1 ORDER BY linha_original', [confirmed.importacao_id])).rows;
+  assert.deepEqual(inserted.map(row => row.linha_original), [3]);
+  assert.equal(inserted[0]?.valor_total, '130.00');
+  assert.ok(inserted[0]?.frota_id);
+  assert.ok(inserted[0]?.obra_id);
+  assert.deepEqual((await pool.query<{ total: number }>("SELECT count(*)::int total FROM auditoria WHERE modulo='IMPORTACOES_CONTABEIS' AND entidade='confirmacao_parcial' AND entidade_id=$1", [later.token])).rows[0], { total: 1 });
+  const preserved = (await pool.query<{ linha_original: number; fingerprint: string; valor_total: string; frota_id: string | null; obra_id: string | null }>('SELECT linha_original,fingerprint,valor_total::text,frota_id,obra_id FROM lancamentos_contabeis WHERE importacao_id=$1 ORDER BY linha_original', [priorImport.id])).rows;
+  assert.deepEqual(preserved, priorRows);
+});
+
+test('confirmation refresh catches a fingerprint imported after preview analysis', async () => {
+  const period = { inicio: '2037-09-01', fim: '2037-09-30' };
+  const dates = ['05/09/2037', '06/09/2037'];
+  const pendingPreview = await analisarContabilidade(workbook('TMP01', ['410,00', '420,00'], dates), 'transacional-fingerprint-race-preview.xlsx', period, admin);
+  assert.equal(pendingPreview.progresso?.prontos, 2);
+  assert.equal(pendingPreview.itens.find(item => item.linha_original === 2)?.status_duplicidade, 'NOVO');
+  const earlier = await analisarContabilidade(workbook('TMP01', ['410,00', '430,00'], dates), 'transacional-fingerprint-race-anterior.xlsx', period, admin);
+  await confirmarContabilidade(earlier.token, admin);
+  const confirmed = await confirmarContabilidadeProntos(pendingPreview.token, admin);
+  const collision = confirmed.itens.find(item => item.linha_original === 2)!;
+  assert.equal(collision.status_duplicidade, 'COMPROVADA');
+  assert.equal(collision.correspondencias_anteriores[0]?.arquivo_nome, 'transacional-fingerprint-race-anterior.xlsx');
+  assert.equal(confirmed.progresso?.importados, 1);
+  assert.equal(confirmed.progresso?.pendentes, 1);
+  assert.equal(confirmed.progresso?.prontos, 0);
+  assert.deepEqual((await pool.query<{ linha_original: number }>('SELECT linha_original FROM lancamentos_contabeis WHERE importacao_id=$1 ORDER BY linha_original', [confirmed.importacao_id])).rows, [{ linha_original: 3 }]);
+});
+
+test('normalized-only match stays possible and can be reviewed individually', async () => {
+  const period = { inicio: '2035-07-01', fim: '2035-07-31' };
+  const dates = ['05/07/2035', '06/07/2035'];
+  const previous = await analisarContabilidade(workbook('TMP01', ['210,00', '220,00'], dates, ['OLD-A', 'OLD-B']), 'transacional-normalizada-anterior.xlsx', period, admin);
+  await confirmarContabilidade(previous.token, admin);
+  const candidate = await analisarContabilidade(workbook('TMP01', ['210,00', '220,00'], dates, ['NEW-A', 'NEW-B']), 'transacional-normalizada-candidata.xlsx', period, admin);
+  const resumed = await getContabilidadePreview(candidate.token, admin);
+  const item = resumed.itens.find(value => value.linha_original === 2)!;
+  assert.equal(item.status_duplicidade, 'POSSIVEL');
+  assert.equal(item.correspondencias_anteriores[0]?.tipo_correspondencia, 'NORMALIZADA');
+  const reviewed = await revisarDuplicidadeContabil(candidate.token, item.identificador_ocorrencia, 'APROVAR', null, admin);
+  assert.equal(reviewed.itens.find(value => value.identificador_ocorrencia === item.identificador_ocorrencia)?.decisao_duplicidade, 'APROVADA');
+});
+
+test('resume re-evaluates legacy classification without replacing a valid fleet', async () => {
+  const period = { inicio: '2036-08-01', fim: '2036-08-31' };
+  const preview = await analisarContabilidade(workbook('TMP01', ['310,00', '320,00'], ['05/08/2036', '06/08/2036']), 'transacional-classificacao-antiga.xlsx', period, admin);
+  const first = preview.itens.find(item => item.linha_original === 2)!;
+  const fleetId = first.frota_id;
+  assert.ok(fleetId);
+  const stored = (await pool.query<{ previa: any }>('SELECT previa FROM previas_contabeis WHERE token=$1', [preview.token])).rows[0]!.previa;
+  const old = stored.itens.find((item: { linha_original: number }) => item.linha_original === 2);
+  old.classificacao = 'PENDENTE'; old.classificacao_financeira = null; old.natureza_revisao = 'PENDENTE'; old.destinacao_revisao = 'PENDENTE'; old.revisao_status = 'PENDENTE'; old.motivo_pendencia = 'CLASSIFICACAO_NAO_MAPEADA,FROTA_NAO_IDENTIFICADA';
+  await pool.query('UPDATE previas_contabeis SET previa=$2::jsonb WHERE token=$1', [preview.token, JSON.stringify(stored)]);
+  const resumed = await getContabilidadePreview(preview.token, admin);
+  const reevaluated = resumed.itens.find(item => item.linha_original === 2)!;
+  assert.equal(reevaluated.classificacao, 'PECAS_EXTERNAS');
+  assert.equal(reevaluated.frota_id, fleetId);
+  assert.equal(reevaluated.destinacao_revisao, 'APLICACAO_DIRETA_FROTA');
+  assert.equal(reevaluated.motivo_pendencia?.includes('FROTA_NAO_IDENTIFICADA') ?? false, false);
+  assert.equal(reevaluated.situacao_importacao, 'PRONTO');
+  assert.equal(resumed.progresso?.pendentes, 0);
 });
 
 test('despesas compartilhadas pendentes persistem sem elegibilidade financeira', async () => {
@@ -300,4 +387,4 @@ test('cancelamento preserva historico sem gerar custos', async () => {
   assert.equal(counts.items, 0);
 });
 
-after(async () => { await pool.query("DELETE FROM previas_contabeis WHERE arquivo_nome LIKE 'transacional-%'");  await pool.query('DROP TRIGGER IF EXISTS fail_contabil_header_trigger ON importacoes_contabeis'); await pool.query('DROP TRIGGER IF EXISTS fail_contabil_item_trigger ON lancamentos_contabeis'); await pool.query('DROP TRIGGER IF EXISTS fail_contabil_audit_trigger ON auditoria'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_header()'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_item()'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_audit()'); await pool.query("DELETE FROM auditoria WHERE modulo='IMPORTACOES_CONTABEIS' AND (entidade_id LIKE 'transacional-%' OR dados_posteriores->>'arquivo_nome' LIKE 'transacional-%')"); await pool.query('DELETE FROM lancamentos_contabeis WHERE importacao_id IN (SELECT id FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\')'); await pool.query('DELETE FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\''); await pool.query('DELETE FROM frotas WHERE id=$1', [fleetId]); await pool.query("DELETE FROM prefixos_frota WHERE codigo='TMP'"); await cleanupWorkFixture(); await pool.end(); });
+after(async () => { await pool.query("DELETE FROM previas_contabeis WHERE arquivo_nome LIKE 'transacional-%'");  await pool.query('DROP TRIGGER IF EXISTS fail_contabil_header_trigger ON importacoes_contabeis'); await pool.query('DROP TRIGGER IF EXISTS fail_contabil_item_trigger ON lancamentos_contabeis'); await pool.query('DROP TRIGGER IF EXISTS fail_contabil_audit_trigger ON auditoria'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_header()'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_item()'); await pool.query('DROP FUNCTION IF EXISTS fail_contabil_audit()'); await pool.query("DELETE FROM auditoria WHERE modulo='IMPORTACOES_CONTABEIS' AND (entidade_id LIKE 'transacional-%' OR dados_posteriores->>'arquivo_nome' LIKE 'transacional-%')"); await pool.query('DELETE FROM lancamentos_contabeis_revisoes WHERE importacao_id IN (SELECT id FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\')'); await pool.query('DELETE FROM lancamentos_contabeis WHERE importacao_id IN (SELECT id FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\')'); await pool.query('DELETE FROM importacoes_contabeis WHERE arquivo_nome LIKE \'transacional-%\''); await pool.query('DELETE FROM frotas WHERE id=$1', [fleetId]); await pool.query("DELETE FROM prefixos_frota WHERE codigo='TMP'"); await cleanupWorkFixture(); await pool.end(); });
