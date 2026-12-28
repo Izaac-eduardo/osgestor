@@ -81,3 +81,8 @@ Thumbs.db
 
 # Script interno de regularizacao de dados
 /scripts/regularizar-categorias-setembro.ts
+
+# Local validation workbooks and scratch outputs
+/tmp-validacao-contabilidade/
+/tmp-validacao-mapa-real/
+/validacao-polifrota-terceiros.xlsx
