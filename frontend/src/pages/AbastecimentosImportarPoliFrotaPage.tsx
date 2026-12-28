@@ -29,6 +29,8 @@ import {
 } from "../services/abastecimentos-import";
 import { getFleets } from "../services/fleets";
 import { getProjects } from "../services/projects";
+import { isDemoMode } from "../services/api";
+import { createDemoSampleFile } from "../services/demo/samples";
 import type {
   DestinacaoEspecial,
   DestinatarioTipo,
@@ -502,15 +504,30 @@ export function AbastecimentosImportarPoliFrotaPage() {
             </p>
           </div>
         </div>
+        {isDemoMode && (
+          <button
+            type="button"
+            className="button button--secondary"
+            disabled={analyzing}
+            onClick={() => {
+              setFile(createDemoSampleFile("polifrota"));
+              setError(null);
+              setSuccess(null);
+            }}
+          >
+            Usar amostra fictícia DEMO
+          </button>
+        )}
         <label className="import-file-input">
           <Upload size={17} />
-          {file ? file.name : "Selecionar arquivo XLS/XLSX"}
+          {file ? file.name : isDemoMode ? "Selecionar CSV de demonstração" : "Selecionar arquivo XLS/XLSX"}
           <input
             type="file"
-            accept=".xls,.xlsx"
+            accept={isDemoMode ? ".csv" : ".xls,.xlsx"}
             onChange={(event) => setFile(event.target.files?.[0] || null)}
           />
         </label>
+        {isDemoMode && <p className="accounting-upload__message">Somente a amostra sintética local é processada; arquivos externos são rejeitados.</p>}
         <button
           className="button button--primary"
           disabled={!file || analyzing}

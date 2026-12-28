@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import axios from 'axios'
-import { api } from '../services/api'
+import { api, demoUser, isDemoMode } from '../services/api'
 
 export type AuthRole = 'ADMIN' | 'OPERADOR' | 'GESTOR'
 export type AuthUser = { id: string; username: string; email: string; role: AuthRole; status: 'ATIVO' | 'INATIVO'; must_change_password: boolean }
@@ -30,8 +30,8 @@ function message(error: unknown, fallback: string): string {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [user, setUser] = useState<AuthUser | null>(isDemoMode ? demoUser : null)
+  const [loading, setLoading] = useState(!isDemoMode)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {

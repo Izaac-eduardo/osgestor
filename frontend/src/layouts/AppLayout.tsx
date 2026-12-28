@@ -26,6 +26,7 @@ export function AppLayout() {
     <div className="app-shell" data-auth-role={user?.role}>
       <Sidebar open={open} onClose={() => setOpen(false)} user={user} onLogout={() => void logout()} />
       <div className="app-shell__main">
+        <div className="demo-banner" role="status">Versão demonstrativa: dados fictícios, armazenados somente neste navegador.</div>
         <main className="page-content">
           <Outlet />
         </main>

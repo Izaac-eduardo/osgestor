@@ -1,12 +1,14 @@
-import axios from 'axios'
+import { createDemoApiClient } from './demo-api-client'
+import { assertDemoMode, type DemoEnvironment } from './demo-security'
+import { demoUser } from './demo-data'
 
-const configuredApiUrl = import.meta.env.VITE_API_URL?.trim()
+const environment = (import.meta as ImportMeta & { env?: DemoEnvironment }).env || {}
+export const buildMode = typeof environment.MODE === 'string' ? environment.MODE : ''
+assertDemoMode(buildMode)
+export const isDemoMode = true
+export const api = createDemoApiClient(environment)
+export { demoUser }
 
-export const api = axios.create({baseURL:configuredApiUrl || undefined,withCredentials:true,headers:{'Content-Type':'application/json'}})
-api.interceptors.request.use(config=>{
-  if(config.data instanceof FormData) config.headers.delete('Content-Type')
-  return config
-})
 api.interceptors.response.use(response => response, error => {
   const requestUrl = typeof error.config?.url === 'string' ? error.config.url : ''
   const isPasswordChange = requestUrl === '/auth/change-password' || requestUrl.endsWith('/auth/change-password')

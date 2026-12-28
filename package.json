@@ -22,7 +22,8 @@
     "reconcile:execucoes": "tsx scripts/reconcile-execucoes.ts",
     "prepare:test-db": "tsx scripts/prepare-test-database.ts",
     "migration:deploy": "tsx scripts/deploy-migration.ts",
-    "clean:test-data": "tsx scripts/clean-test-data.ts"
+    "clean:test-data": "tsx scripts/clean-test-data.ts",
+    "test:demo": "tsx --test frontend/src/services/demo-security.test.ts frontend/src/services/demo/demo-contracts.test.ts frontend/src/services/demo/demo-orders.test.ts frontend/src/services/demo/demo-functional.test.ts frontend/src/services/demo/demo-etapa03.test.ts frontend/src/services/demo/demo-etapa04.test.ts frontend/src/services/demo/demo-etapa05.test.ts"
   },
   "dependencies": {
     "argon2": "^0.45.1",
